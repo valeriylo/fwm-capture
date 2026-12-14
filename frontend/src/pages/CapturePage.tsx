@@ -20,6 +20,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api/client'
 import { AutoSetupPanel } from '../components/AutoSetupPanel'
+import { PreviewCard } from '../components/PreviewCard'
 import {
   BINNING_OPTIONS,
   DEFAULT_CAPTURE_MODE,
@@ -360,132 +361,116 @@ export function CapturePage() {
         </Alert>
       )}
 
-      <Box sx={{ display: 'flex', gap: 2, flexDirection: { xs: 'column', md: 'row' } }}>
-        <Box sx={{ flex: 7, minWidth: 0 }}>
-          <Card>
-            <CardContent>
-              <Stack spacing={2}>
-                <TextField label="Exposure (µs)" type="number" value={exposure} onChange={(event) => setExposure(Number(event.target.value))} disabled={settingsDisabled} />
-                <TextField label="Gain (dB)" type="number" value={gain} onChange={(event) => setGain(Number(event.target.value))} disabled={settingsDisabled} />
+      <PreviewCard
+        imgRef={previewRef}
+        placeholder={cameraBusy ? (liveScan?.state === 'processing' ? 'Обработка записи…' : 'Камера выполняет скан') : null}
+      />
 
-                <FormControl fullWidth>
-                  <InputLabel>Глубина цвета</InputLabel>
-                  <Select value={pixelFormat} label="Глубина цвета" onChange={(event) => setPixelFormat(event.target.value as (typeof PIXEL_FORMAT_OPTIONS)[number]['id'])} disabled={settingsDisabled}>
-                    {PIXEL_FORMAT_OPTIONS.map((option) => <MenuItem key={option.id} value={option.id}>{option.label}</MenuItem>)}
-                  </Select>
-                </FormControl>
+      <Card>
+        <CardContent>
+          <Stack spacing={2}>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 2 }}>
+              <TextField label="Exposure (µs)" type="number" value={exposure} onChange={(event) => setExposure(Number(event.target.value))} disabled={settingsDisabled} />
+              <TextField label="Gain (dB)" type="number" value={gain} onChange={(event) => setGain(Number(event.target.value))} disabled={settingsDisabled} />
 
-                <FormControl fullWidth>
-                  <InputLabel>Частота кадров</InputLabel>
-                  <Select
-                    value={mode}
-                    label="Частота кадров"
-                    onChange={(event) => {
-                      setMode(event.target.value)
-                      // A different fps invalidates the planned speed/line count.
-                      setAppliedPlan(null)
-                    }}
-                    disabled={settingsDisabled}
-                  >
-                    {RECORDING_FPS_MODES.map((option) => <MenuItem key={option.id} value={option.id}>2048×1536 @ {option.label}</MenuItem>)}
-                    {!RECORDING_FPS_MODES.some((option) => option.id === mode) && (
-                      <MenuItem value={mode}>2048×1536 @ {mode.split('@')[1]} fps (авто)</MenuItem>
-                    )}
-                  </Select>
-                </FormControl>
+              <FormControl fullWidth>
+                <InputLabel>Глубина цвета</InputLabel>
+                <Select value={pixelFormat} label="Глубина цвета" onChange={(event) => setPixelFormat(event.target.value as (typeof PIXEL_FORMAT_OPTIONS)[number]['id'])} disabled={settingsDisabled}>
+                  {PIXEL_FORMAT_OPTIONS.map((option) => <MenuItem key={option.id} value={option.id}>{option.label}</MenuItem>)}
+                </Select>
+              </FormControl>
 
-                <TextField label="Имя файла" value={outputName} onChange={(event) => setOutputName(event.target.value)} disabled={settingsDisabled} />
-
-                <Typography variant="subtitle2">Биннинг</Typography>
-                <FormControl fullWidth>
-                  <InputLabel>Биннинг сенсора</InputLabel>
-                  <Select value={binningId} label="Биннинг сенсора" onChange={(event) => setBinningId(event.target.value as (typeof BINNING_OPTIONS)[number]['id'])} disabled={settingsDisabled}>
-                    {BINNING_OPTIONS.map((option) => <MenuItem key={option.id} value={option.id}>{option.label}</MenuItem>)}
-                  </Select>
-                </FormControl>
-
-                <Typography variant="subtitle2">ROI (область сенсора)</Typography>
-                <FormControlLabel control={<Checkbox checked={useRoi} onChange={(event) => { setRoiTouched(true); setUseRoi(event.target.checked) }} disabled={settingsDisabled} />} label="Использовать ROI" />
-                {useRoi && (
-                  <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1 }}>
-                    <TextField label="X" type="number" value={roiX} onChange={(event) => { setRoiTouched(true); setRoiX(Number(event.target.value)) }} disabled={settingsDisabled} />
-                    <TextField label="Y" type="number" value={roiY} onChange={(event) => { setRoiTouched(true); setRoiY(Number(event.target.value)) }} disabled={settingsDisabled} />
-                    <TextField label="Ширина" type="number" value={roiWidth} onChange={(event) => { setRoiTouched(true); setRoiWidth(Number(event.target.value)) }} disabled={settingsDisabled} />
-                    <TextField label="Высота" type="number" value={roiHeight} onChange={(event) => { setRoiTouched(true); setRoiHeight(Number(event.target.value)) }} disabled={settingsDisabled} />
-                  </Box>
-                )}
-                {spectral ? (
-                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { sm: 'center' } }}>
-                    <Typography variant="caption" color="text.secondary" sx={{ flex: 1 }}>
-                      Калибровка: {spectral.range_nm[0]}–{spectral.range_nm[1]} нм = строки сенсора{' '}
-                      {Math.round(spectral.derived.rows_for_range[0])}–{Math.round(spectral.derived.rows_for_range[1])},{' '}
-                      {spectral.derived.nm_per_row_at_center.toFixed(2)} нм/строку (без биннинга)
-                    </Typography>
-                    <Button size="small" onClick={applyCalibratedRoi} disabled={settingsDisabled}>
-                      ROI из калибровки
-                    </Button>
-                  </Stack>
-                ) : (
-                  <Alert severity="warning">
-                    Нет спектральной калибровки: ROI по умолчанию может не совпадать со спектром. Откалибруйте по лазеру на странице «Сборка HSI».
-                  </Alert>
-                )}
-
-                <FormControlLabel control={<Checkbox checked={unlimited} onChange={(event) => setUnlimited(event.target.checked)} disabled={settingsDisabled} />} label="Без лимита по времени (в ручном режиме используется Stop)" />
-                {!unlimited && <TextField label="Ожидаемая длительность (с)" type="number" value={maxDuration} onChange={(event) => setMaxDuration(Number(event.target.value))} disabled={settingsDisabled} />}
-
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ alignItems: { sm: 'center' } }}>
-                  <Button
-                    variant="contained"
-                    size="large"
-                    onClick={() => start.mutate()}
-                    disabled={!session || scanOpen || start.isPending || !automatedPointsReady}
-                  >
-                    Старт сканирования
-                  </Button>
-                  <Button variant="contained" color="warning" onClick={() => stop.mutate()} disabled={!cameraBusy || stop.isPending}>
-                    Stop
-                  </Button>
-                  <Button
-                    variant="outlined"
-                    onClick={() => recordDark.mutate()}
-                    disabled={!cameraStatus?.connected || scanOpen || autoSetupRunning || recordDark.isPending}
-                  >
-                    {recordDark.isPending ? 'Тёмный кадр…' : 'Тёмный кадр (крышка)'}
-                  </Button>
-                  {cameraBusy && (
-                    <Typography variant="body2" color="text.secondary">
-                      {elapsedS.toFixed(1)} с · {frameCount} кадров{measuredFps > 0 ? ` · ${measuredFps.toFixed(1)} fps` : ''}
-                    </Typography>
+              <FormControl fullWidth>
+                <InputLabel>Частота кадров</InputLabel>
+                <Select
+                  value={mode}
+                  label="Частота кадров"
+                  onChange={(event) => {
+                    setMode(event.target.value)
+                    // A different fps invalidates the planned speed/line count.
+                    setAppliedPlan(null)
+                  }}
+                  disabled={settingsDisabled}
+                >
+                  {RECORDING_FPS_MODES.map((option) => <MenuItem key={option.id} value={option.id}>2048×1536 @ {option.label}</MenuItem>)}
+                  {!RECORDING_FPS_MODES.some((option) => option.id === mode) && (
+                    <MenuItem value={mode}>2048×1536 @ {mode.split('@')[1]} fps (авто)</MenuItem>
                   )}
-                </Stack>
-                <Typography variant="caption" color="text.secondary">
-                  {darkStatus?.status === 'completed'
-                    ? `Тёмный кадр записан: ${darkStatus.file_path?.split('/').pop() ?? ''}, ${darkStatus.frame_count} кадров. Снимите крышку; на странице «Сборка HSI» выберите его как тёмный ток.`
-                    : 'Тёмный кадр: наденьте крышку на объектив и нажмите кнопку — короткая запись с текущими экспозицией, усилением, ROI и биннингом (после автонастройки). При их смене запишите заново.'}
-                </Typography>
-              </Stack>
-            </CardContent>
-          </Card>
-        </Box>
+                </Select>
+              </FormControl>
 
-        <Box sx={{ flex: 5, minWidth: 0 }}>
-          <Card sx={{ height: '100%' }}>
-            <CardContent>
-              <Typography variant="subtitle1" gutterBottom>Превью</Typography>
-              <Box sx={{ bgcolor: '#000', borderRadius: 2, width: '100%', overflow: 'hidden', lineHeight: 0 }}>
-                {cameraBusy ? (
-                  <Box sx={{ minHeight: 200, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <Typography color="grey.500">{liveScan?.state === 'processing' ? 'Обработка записи…' : 'Камера выполняет скан'}</Typography>
-                  </Box>
-                ) : (
-                  <img ref={previewRef} alt="preview" style={{ width: '100%', height: 'auto', display: 'block', verticalAlign: 'top' }} />
-                )}
+              <FormControl fullWidth>
+                <InputLabel>Биннинг сенсора</InputLabel>
+                <Select value={binningId} label="Биннинг сенсора" onChange={(event) => setBinningId(event.target.value as (typeof BINNING_OPTIONS)[number]['id'])} disabled={settingsDisabled}>
+                  {BINNING_OPTIONS.map((option) => <MenuItem key={option.id} value={option.id}>{option.label}</MenuItem>)}
+                </Select>
+              </FormControl>
+              <TextField label="Имя файла" value={outputName} onChange={(event) => setOutputName(event.target.value)} disabled={settingsDisabled} />
+            </Box>
+
+            <Typography variant="subtitle2">ROI (область сенсора)</Typography>
+            <FormControlLabel control={<Checkbox checked={useRoi} onChange={(event) => { setRoiTouched(true); setUseRoi(event.target.checked) }} disabled={settingsDisabled} />} label="Использовать ROI" />
+            {useRoi && (
+              <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1 }}>
+                <TextField label="X" type="number" value={roiX} onChange={(event) => { setRoiTouched(true); setRoiX(Number(event.target.value)) }} disabled={settingsDisabled} />
+                <TextField label="Y" type="number" value={roiY} onChange={(event) => { setRoiTouched(true); setRoiY(Number(event.target.value)) }} disabled={settingsDisabled} />
+                <TextField label="Ширина" type="number" value={roiWidth} onChange={(event) => { setRoiTouched(true); setRoiWidth(Number(event.target.value)) }} disabled={settingsDisabled} />
+                <TextField label="Высота" type="number" value={roiHeight} onChange={(event) => { setRoiTouched(true); setRoiHeight(Number(event.target.value)) }} disabled={settingsDisabled} />
               </Box>
-            </CardContent>
-          </Card>
-        </Box>
-      </Box>
+            )}
+            {spectral ? (
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { sm: 'center' } }}>
+                <Typography variant="caption" color="text.secondary" sx={{ flex: 1 }}>
+                  Калибровка: {spectral.range_nm[0]}–{spectral.range_nm[1]} нм = строки сенсора{' '}
+                  {Math.round(spectral.derived.rows_for_range[0])}–{Math.round(spectral.derived.rows_for_range[1])},{' '}
+                  {spectral.derived.nm_per_row_at_center.toFixed(2)} нм/строку (без биннинга)
+                </Typography>
+                <Button size="small" onClick={applyCalibratedRoi} disabled={settingsDisabled}>
+                  ROI из калибровки
+                </Button>
+              </Stack>
+            ) : (
+              <Alert severity="warning">
+                Нет спектральной калибровки: ROI по умолчанию может не совпадать со спектром. Откалибруйте по лазеру на странице «Сборка HSI».
+              </Alert>
+            )}
+
+            <FormControlLabel control={<Checkbox checked={unlimited} onChange={(event) => setUnlimited(event.target.checked)} disabled={settingsDisabled} />} label="Без лимита по времени (в ручном режиме используется Stop)" />
+            {!unlimited && <TextField label="Ожидаемая длительность (с)" type="number" value={maxDuration} onChange={(event) => setMaxDuration(Number(event.target.value))} disabled={settingsDisabled} />}
+
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ alignItems: { sm: 'center' } }}>
+              <Button
+                variant="contained"
+                size="large"
+                onClick={() => start.mutate()}
+                disabled={!session || scanOpen || start.isPending || !automatedPointsReady}
+              >
+                Старт сканирования
+              </Button>
+              <Button variant="contained" color="warning" onClick={() => stop.mutate()} disabled={!cameraBusy || stop.isPending}>
+                Stop
+              </Button>
+              <Button
+                variant="outlined"
+                onClick={() => recordDark.mutate()}
+                disabled={!cameraStatus?.connected || scanOpen || autoSetupRunning || recordDark.isPending}
+              >
+                {recordDark.isPending ? 'Тёмный кадр…' : 'Тёмный кадр (крышка)'}
+              </Button>
+              {cameraBusy && (
+                <Typography variant="body2" color="text.secondary">
+                  {elapsedS.toFixed(1)} с · {frameCount} кадров{measuredFps > 0 ? ` · ${measuredFps.toFixed(1)} fps` : ''}
+                </Typography>
+              )}
+            </Stack>
+            <Typography variant="caption" color="text.secondary">
+              {darkStatus?.status === 'completed'
+                ? `Тёмный кадр записан: ${darkStatus.file_path?.split('/').pop() ?? ''}, ${darkStatus.frame_count} кадров. Снимите крышку; на странице «Сборка HSI» выберите его как тёмный ток.`
+                : 'Тёмный кадр: наденьте крышку на объектив и нажмите кнопку — короткая запись с текущими экспозицией, усилением, ROI и биннингом (после автонастройки). При их смене запишите заново.'}
+            </Typography>
+          </Stack>
+        </CardContent>
+      </Card>
 
       {liveScan && (
         <Card>

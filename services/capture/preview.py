@@ -18,6 +18,11 @@ from tis_camera.video_writer import raw_bytes_to_frame
 if TYPE_CHECKING:
     from .manager import CameraManager
 
+# Enough buffers to ride out a slow JPEG encode or a lock held by a status call.
+ARAVIS_PREVIEW_BUFFERS = 16
+# The browser cannot show more than this usefully; extra frames are skipped.
+PREVIEW_MAX_ENCODE_FPS = 30
+
 
 def _mono8_from_buffer(data: bytes, width: int, height: int, pitch: int) -> np.ndarray:
     row_bytes = width
@@ -240,6 +245,11 @@ class PreviewController:
         session,
         settings: _PreviewSettings,
     ) -> tuple[object, int]:
+        """Reconfigure the camera and open a fresh stream.
+
+        The caller must have dropped its previous stream: a new stream opened
+        while the old one is still alive never receives frames.
+        """
         from gi.repository import Aravis
 
         from tis_camera.aravis_capture import _snap_timeout_us, apply_capture_settings
@@ -255,11 +265,6 @@ class PreviewController:
             except Exception:
                 pass
 
-        try:
-            camera.stop_acquisition()
-        except Exception:
-            pass
-
         apply_capture_settings(
             camera,
             device,
@@ -273,7 +278,7 @@ class PreviewController:
 
         payload = int(camera.get_payload())
         stream = camera.create_stream(None, None)
-        for _ in range(8):
+        for _ in range(ARAVIS_PREVIEW_BUFFERS):
             stream.push_buffer(Aravis.Buffer.new_allocate(payload))
         camera.start_acquisition()
         timeout_us = _snap_timeout_us(settings.max_fps, exposure_us, min_ms=250)
@@ -351,31 +356,48 @@ class PreviewController:
                         pass
 
     def _run_aravis(self) -> None:
+        """Keep up with the camera and encode only the newest frame.
+
+        The loop never sleeps: a consumer slower than the camera starves the
+        buffer pool and Aravis then delivers truncated (size-mismatch) frames.
+        Frames that arrive faster than the preview rate are returned unencoded.
+        """
         from tis_camera.aravis_capture import buffer_frame_payload
 
         stream = None
         applied_epoch = -1
-        interval_s = 1.0 / 60.0
         timeout_us = 500_000
+        next_encode = 0.0
+
+        def drop_stream() -> None:
+            nonlocal stream
+            with self._manager._lock:
+                try:
+                    session = self._manager._session
+                    if session is not None and getattr(session, "camera", None) is not None:
+                        session.camera.stop_acquisition()
+                except Exception:
+                    pass
+                stream = None
 
         try:
             while not self._stop.is_set():
                 settings, epoch = self._current_settings()
-                interval_s = 1.0 / settings.max_fps
 
                 if epoch != applied_epoch:
+                    drop_stream()
                     try:
                         with self._manager._lock:
                             if not self._manager._alive():
                                 return
-                            session = self._manager._session
                             stream, timeout_us = self._apply_aravis_stream_settings(
-                                session,
+                                self._manager._session,
                                 settings,
                             )
                         applied_epoch = epoch
-                        time.sleep(0.05)
+                        next_encode = 0.0
                     except Exception:
+                        stream = None
                         if self._stop.wait(0.2):
                             break
                         continue
@@ -385,50 +407,50 @@ class PreviewController:
                         break
                     continue
 
-                loop_start = time.monotonic()
                 try:
-                    buffer = None
                     with self._manager._lock:
                         if not self._manager._alive():
                             break
                         if self._settings_epoch != epoch:
                             continue
                         buffer = stream.timeout_pop_buffer(timeout_us)
-
+                        # Skip to the newest queued frame to keep latency low.
+                        while buffer is not None:
+                            newer = stream.try_pop_buffer()
+                            if newer is None:
+                                break
+                            stream.push_buffer(buffer)
+                            buffer = newer
                     if buffer is None:
                         continue
 
-                    try:
+                    frame = None
+                    now = time.monotonic()
+                    if now >= next_encode:
                         frame = buffer_frame_payload(buffer)
-                        if frame is not None:
-                            data, width, height, pitch = frame
-                            jpeg = _raw_bytes_to_jpeg(
-                                data,
-                                width,
-                                height,
-                                pitch,
-                                settings.pixel_format,
-                                settings.jpeg_quality,
-                            )
-                            with self._frame_lock:
-                                self._latest_frame = jpeg
-                                self._frame_number += 1
-                    finally:
-                        with self._manager._lock:
-                            stream.push_buffer(buffer)
+                    with self._manager._lock:
+                        stream.push_buffer(buffer)
+                    if frame is None:
+                        continue
+
+                    # 0.9: frames land on the camera period, so allow a little slack.
+                    next_encode = now + 0.9 / min(settings.max_fps, PREVIEW_MAX_ENCODE_FPS)
+                    data, width, height, pitch = frame
+                    jpeg = _raw_bytes_to_jpeg(
+                        data,
+                        width,
+                        height,
+                        pitch,
+                        settings.pixel_format,
+                        settings.jpeg_quality,
+                    )
+                    with self._frame_lock:
+                        self._latest_frame = jpeg
+                        self._frame_number += 1
                 except Exception:
                     if self._settings_epoch != epoch:
                         continue
-
-                elapsed = time.monotonic() - loop_start
-                wait_s = max(0.0, interval_s - elapsed)
-                if self._stop.wait(wait_s):
-                    break
+                    if self._stop.wait(0.05):
+                        break
         finally:
-            with self._manager._lock:
-                try:
-                    session = self._manager._session
-                    if session is not None and getattr(session, "camera", None) is not None:
-                        session.camera.stop_acquisition()
-                except Exception:
-                    pass
+            drop_stream()
