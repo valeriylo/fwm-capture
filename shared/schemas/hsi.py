@@ -37,9 +37,46 @@ class BuildParams(BaseModel):
     dark_current_path: str | None = Field(
         None,
         description=(
-            "Optional AVI recorded with the shutter closed. Its frames are "
-            "averaged and subtracted from every line of the built cube."
+            "Optional recording (AVI or PNG frames folder) made with the lens cap on, "
+            "at the scan's exposure, gain, ROI and binning. Its frames are averaged "
+            "and subtracted from every line of the built cube."
         ),
+    )
+    white_from_scene: bool = Field(
+        False,
+        description=(
+            "White reference from the scan itself: lines that show only the PTFE "
+            "panel across the whole slit line. Output becomes reflectance."
+        ),
+    )
+    white_lines: tuple[int, int] | None = Field(
+        None,
+        description="White reference = these cube lines [start, end) of the scan (after motion trim)",
+    )
+    white_reference_path: str | None = Field(
+        None,
+        description="White reference = mean of a separate PTFE recording made with the scan's settings",
+    )
+    illumination_field: bool = Field(
+        True,
+        description=(
+            "With white_from_scene/white_lines: fit a smooth light map to every PTFE pixel of "
+            "the scan and divide it out (fixed lamp, moving camera: light changes along the pass)"
+        ),
+    )
+    stray_light_correction: bool = Field(
+        True,
+        description=(
+            "With a dark recording: subtract the scattered-light floor measured on frame rows "
+            "just past the short-wavelength end (no first-order light reaches them)"
+        ),
+    )
+    white_reflectance: float = Field(
+        0.99, gt=0, le=1.2, description="Reflectance of the white panel (PTFE ≈ 0.99)"
+    )
+    trim_to_motion: bool = Field(
+        True,
+        description="Keep only lines recorded while the stage moved (drop pre/post-roll)",
     )
     roi_y_start: int | None = Field(
         None,
@@ -106,6 +143,14 @@ class HsiInfo(BaseModel):
     width: int
     height: int
     wavelengths_nm: list[float] = Field(default_factory=list)
+    reflectance_scale_factor: float | None = Field(
+        None, description="Set for reflectance cubes: value / factor = reflectance"
+    )
+    white_reference_lines: int | None = None
+    motion_frames: list[int] | None = None
+    illumination_range: list[float] | None = None
+    stray_light_floor: float | None = Field(None, description="Median subtracted stray light, raw units")
+    illumination_fit_rms: float | None = None
 
 
 class ExportRequest(BaseModel):
