@@ -56,6 +56,25 @@ class BuildParams(BaseModel):
     )
 
 
+class SpectralLaserCalibrationRequest(BaseModel):
+    """Fit the wavelength scale from a recording of a laser line.
+
+    The recording may hold the laser still on the slit line (static) or sweep
+    the slit over the laser spot during a slider pass.
+    """
+
+    source_path: str
+    laser_nm: float = Field(532.0, gt=200, le=1200)
+    range_nm: tuple[float, float] = (400.0, 1000.0)
+    sensor_offset_y: int | None = Field(
+        None,
+        ge=0,
+        description="First sensor row of the recorded frames; read from the recording metadata if omitted",
+    )
+    binning_vertical: int | None = Field(None, ge=1, le=2)
+    save: bool = True
+
+
 class BuildPreset(BaseModel):
     id: str
     name: str

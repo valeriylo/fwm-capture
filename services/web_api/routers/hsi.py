@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import asyncio
+import json
+from pathlib import Path
+
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import Response
 
@@ -11,7 +15,21 @@ from services.hsi.viewer import (
     resolve_hsi_path,
     synthesize_rgb_png,
 )
-from shared.schemas.hsi import BuildJobStatus, BuildParams, HsiInfo, RgbSynthesisRequest
+from shared.schemas.hsi import (
+    BuildJobStatus,
+    BuildParams,
+    HsiInfo,
+    RgbSynthesisRequest,
+    SpectralLaserCalibrationRequest,
+)
+from tis_camera.build_metadata import build_metadata_path_for_source
+from tis_camera.spectral_calibration import (
+    SENSOR_HEIGHT,
+    CaptureGeometry,
+    SpectralCalibrationError,
+    calibrate_from_laser,
+    recording_frame_source,
+)
 
 router = APIRouter()
 
@@ -40,6 +58,76 @@ def get_calibration(request: Request):
     calibration_dir = request.app.state.calibration_dir
     profiles = service.list_calibration_profiles(calibration_dir)
     return {"profiles": profiles}
+
+
+def _laser_capture_geometry(source: Path, body: SpectralLaserCalibrationRequest) -> CaptureGeometry:
+    capture: dict = {}
+    meta = build_metadata_path_for_source(source)
+    if meta.is_file():
+        try:
+            capture = json.loads(meta.read_text(encoding="utf-8")).get("capture_settings") or {}
+        except ValueError:
+            capture = {}
+    binning = body.binning_vertical or int((capture.get("binning") or {}).get("vertical", 1))
+    height = int(capture.get("video_height") or 0) or None
+    offset = body.sensor_offset_y
+    if offset is None:
+        offset = capture.get("sensor_offset_y")
+    if offset is None:
+        if height is not None and height * binning >= SENSOR_HEIGHT:
+            offset = 0
+        else:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "В метаданных записи нет положения ROI на сенсоре: "
+                    "укажите sensor_offset_y (первая строка сенсора)"
+                ),
+            )
+    return CaptureGeometry(
+        offset_y=int(offset), binning_vertical=binning, height=height or SENSOR_HEIGHT // binning
+    )
+
+
+@router.post("/calibration/{profile}/spectral/laser")
+async def calibrate_spectral_laser(
+    request: Request,
+    profile: str,
+    body: SpectralLaserCalibrationRequest,
+):
+    """Find the zero order and laser lines in a recording and fit the dispersion."""
+
+    calibration_dir: Path = request.app.state.calibration_dir
+    profile_dir = (calibration_dir / profile).resolve()
+    if profile_dir.parent != calibration_dir.resolve() or not profile_dir.is_dir():
+        raise HTTPException(status_code=404, detail="Calibration profile not found")
+    source = Path(body.source_path)
+    if not source.exists():
+        raise HTTPException(status_code=404, detail="Recording not found")
+    if source.suffix.lower() == ".avi" and source.with_name(f"{source.stem}_frames").is_dir():
+        source = source.with_name(f"{source.stem}_frames")
+    geometry = _laser_capture_geometry(source, body)
+    try:
+        fit = await asyncio.to_thread(
+            calibrate_from_laser,
+            recording_frame_source(source),
+            geometry,
+            laser_nm=body.laser_nm,
+            range_nm=tuple(body.range_nm),
+            source=str(body.source_path),
+        )
+    except SpectralCalibrationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    saved_path = fit.calibration.save(profile_dir) if body.save else None
+    return {
+        "calibration": fit.calibration.to_dict(),
+        "laser_frames": fit.laser_frames,
+        "frames_total": fit.frames_total,
+        "lamp_zero_order_row": fit.lamp_zero_order_row,
+        "symmetry_error_rows": fit.symmetry_error_rows,
+        "warnings": fit.warnings,
+        "saved_path": str(saved_path) if saved_path else None,
+    }
 
 
 @router.post("/build", status_code=status.HTTP_202_ACCEPTED)

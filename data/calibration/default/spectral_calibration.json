@@ -1,0 +1,82 @@
+{
+  "zero_order_row": 1206.766,
+  "side": -1,
+  "coefficients": [
+    2.3922478812699937,
+    3.517773139620613e-06
+  ],
+  "range_nm": [
+    400.0,
+    1000.0
+  ],
+  "lines": [
+    {
+      "sensor_row": 1206.7663481198101,
+      "label": "нулевой порядок",
+      "wavelength_nm": 0.0,
+      "order": 0,
+      "used_in_fit": false,
+      "predicted_nm": null,
+      "peak_dn": 191139.40769230766,
+      "fwhm_rows": 7.5
+    },
+    {
+      "sensor_row": 762.29,
+      "label": "лазер 532 нм, 2-й порядок (= 1064 нм)",
+      "wavelength_nm": 1064.0,
+      "order": -2,
+      "used_in_fit": true,
+      "predicted_nm": 1064.0,
+      "peak_dn": 21464.2,
+      "fwhm_rows": 6.0
+    },
+    {
+      "sensor_row": 869.79,
+      "label": "≈807 нм",
+      "wavelength_nm": null,
+      "order": -1,
+      "used_in_fit": false,
+      "predicted_nm": 806.53,
+      "peak_dn": 7179.7,
+      "fwhm_rows": 7.0
+    },
+    {
+      "sensor_row": 984.45,
+      "label": "лазер 532 нм, 1-й порядок",
+      "wavelength_nm": 532.0,
+      "order": -1,
+      "used_in_fit": true,
+      "predicted_nm": 532.0,
+      "peak_dn": 210037.8,
+      "fwhm_rows": 8.0
+    },
+    {
+      "sensor_row": 1428.57,
+      "label": "лазер 532 нм, 1-й порядок (другая сторона)",
+      "wavelength_nm": 532.0,
+      "order": 1,
+      "used_in_fit": false,
+      "predicted_nm": 530.79,
+      "peak_dn": 180034.7,
+      "fwhm_rows": 10.0
+    }
+  ],
+  "tilt_rows_per_column": -0.000354,
+  "method": "laser_2nd_order",
+  "source": "/Users/valeriyl/venv/Lab/Capture_Software/data/recordings/laser_pass_b2a_frames",
+  "created_at": "2026-12-14T08:41:23.599228+00:00",
+  "notes": [],
+  "derived": {
+    "rows_for_range": [
+      789.0057531174116,
+      1039.6003391090862
+    ],
+    "nm_per_row_at_center": 2.39430568019869,
+    "recommended_capture_roi": {
+      "x": 0,
+      "y": 780,
+      "width": 2048,
+      "height": 272
+    }
+  }
+}
