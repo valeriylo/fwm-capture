@@ -66,6 +66,7 @@ def apply_capture_settings(
     gain_db: float | None = None,
     binning: SensorBinning | None = None,
 ) -> SensorRoi:
+    """Configure the stream; returns the applied ROI: offsets in sensor pixels, size in output pixels."""
     try:
         camera.stop_acquisition()
     except Exception:
@@ -84,12 +85,15 @@ def apply_capture_settings(
         sensor_height=mode.height,
     )
 
+    # Width/Height are output (binned) pixels; OffsetX/OffsetY stay in sensor
+    # pixels on the DMM 37UX252-ML (measured: a 1x2-binned ROI at OffsetY=388
+    # starts at sensor row 388, and 2x2 at OffsetX=256 at sensor column 256).
     bh = max(1, int(active_binning.horizontal))
     bv = max(1, int(active_binning.vertical))
     out_width = max(1, active_roi.width // bh)
     out_height = max(1, active_roi.height // bv)
-    out_offset_x = active_roi.offset_x // bh
-    out_offset_y = active_roi.offset_y // bv
+    out_offset_x = active_roi.offset_x
+    out_offset_y = active_roi.offset_y
 
     if device.is_feature_available("OffsetAutoCenter"):
         try:
@@ -104,8 +108,12 @@ def apply_capture_settings(
     out_offset_x = _set_integer_feature(device, "OffsetX", out_offset_x)
     out_offset_y = _set_integer_feature(device, "OffsetY", out_offset_y)
 
+    # The valid frame-rate range depends on the ROI/binning just applied; an
+    # out-of-range value used to be rejected silently, leaving the old rate.
     try:
-        device.set_float_feature_value("AcquisitionFrameRate", float(mode.fps))
+        fps_min, fps_max = device.get_float_feature_bounds("AcquisitionFrameRate")
+        fps = min(max(float(mode.fps), float(fps_min)), float(fps_max))
+        device.set_float_feature_value("AcquisitionFrameRate", fps)
     except Exception:
         pass
 
@@ -141,6 +149,29 @@ def buffer_frame_payload(buffer) -> tuple[bytes, int, int, int] | None:
 
     pitch = len(data) // height if height else width
     return data, width, height, pitch
+
+
+def buffer_capture_time(buffer) -> tuple[float, int | None]:
+    """Host epoch seconds when the frame arrived, and the camera frame id.
+
+    Aravis stamps the buffer with the host clock when its leader arrives
+    (readout end of the exposure); fall back to "now" if that is missing.
+    """
+
+    epoch = time.time()
+    try:
+        system_ns = int(buffer.get_system_timestamp())
+        # Accept only plausible UNIX-epoch nanoseconds (after 2001).
+        if system_ns > 1_000_000_000 * 10**9:
+            epoch = system_ns / 1e9
+    except Exception:
+        pass
+    frame_id = None
+    try:
+        frame_id = int(buffer.get_frame_id())
+    except Exception:
+        pass
+    return epoch, frame_id
 
 
 def _buffer_frame_payload(buffer) -> tuple[bytes, int, int, int] | None:
@@ -179,6 +210,7 @@ def run_scan_capture(
     on_frame: Callable[[int], None] | None,
     camera_lock=None,
     on_stage: Callable[[str], None] | None = None,
+    on_frame_captured: Callable[[float, int | None], None] | None = None,
 ) -> tuple[VideoCaptureResult, Path]:
     from gi.repository import Aravis
 
@@ -284,6 +316,8 @@ def run_scan_capture(
 
             try:
                 frame = _buffer_frame_payload(buffer)
+                if frame is not None and on_frame_captured is not None:
+                    on_frame_captured(*buffer_capture_time(buffer))
                 if frame is not None:
                     data, width, height, pitch = frame
                     frame_queue.put(
@@ -312,6 +346,126 @@ def run_scan_capture(
         settings=settings,
         active_mode=active_mode,
         calibration_dir=calibration_dir,
+        applied_roi=applied_roi,
     )
 
     return video_result, meta_path
+
+
+def _float_feature(device, name: str) -> float | None:
+    try:
+        return float(device.get_float_feature_value(name))
+    except Exception:
+        try:
+            return float(device.get_integer_feature_value(name))
+        except Exception:
+            return None
+
+
+def _float_bounds(device, name: str) -> tuple[float | None, float | None]:
+    try:
+        low, high = device.get_float_feature_bounds(name)
+        return float(low), float(high)
+    except Exception:
+        return None, None
+
+
+def run_light_probe(
+    camera,
+    device,
+    mode: CaptureMode | None,
+    settings,
+    stop_event: Event,
+    ready_event: Event | None = None,
+    camera_lock=None,
+):
+    """Stream Mono16 frames with fixed exposure/gain and return LightStats."""
+
+    from gi.repository import Aravis
+
+    from .light_probe import LightAccumulator, LightStats, ProbeClock
+
+    def with_camera_lock(func):
+        if camera_lock is None:
+            return func()
+        with camera_lock:
+            return func()
+
+    base_mode = with_camera_lock(lambda: mode or _max_resolution_mode(device))
+    active_mode = CaptureMode(base_mode.width, base_mode.height, float(settings.fps))
+    stats = LightStats(
+        exposure_us=float(settings.exposure_us),
+        gain_db=float(settings.gain_db),
+        requested_fps=float(settings.fps),
+    )
+    stream = None
+
+    def configure():
+        nonlocal stream
+        apply_capture_settings(
+            camera,
+            device,
+            active_mode,
+            settings.exposure_us,
+            "mono16",
+            roi=settings.roi,
+            gain_db=settings.gain_db,
+            binning=settings.binning,
+        )
+        stats.applied_fps = _float_feature(device, "AcquisitionFrameRate")
+        _, stats.fps_max = _float_bounds(device, "AcquisitionFrameRate")
+        stats.exposure_min_us, stats.exposure_max_us = _float_bounds(device, "ExposureTime")
+        stats.gain_min_db, stats.gain_max_db = _float_bounds(device, "Gain")
+        applied_exposure = _float_feature(device, "ExposureTime")
+        if applied_exposure is not None:
+            stats.exposure_us = applied_exposure
+        applied_gain = _float_feature(device, "Gain")
+        if applied_gain is not None:
+            stats.gain_db = applied_gain
+        black = _float_feature(device, "BlackLevel")
+        stats.black_level = float(black) if black is not None else 0.0
+        payload = int(camera.get_payload())
+        stream = camera.create_stream(None, None)
+        for _ in range(8):
+            stream.push_buffer(Aravis.Buffer.new_allocate(payload))
+        camera.start_acquisition()
+
+    with_camera_lock(configure)
+    fps_for_timeout = stats.applied_fps or float(settings.fps)
+    timeout_us = _snap_timeout_us(fps_for_timeout, stats.exposure_us, min_ms=250)
+    accumulator = LightAccumulator(settings.frame_orientation, settings.metering_rows)
+    clock = ProbeClock(settings)
+
+    try:
+        while not stop_event.is_set() and not clock.expired(stats.frames_received):
+            buffer = with_camera_lock(lambda: stream.timeout_pop_buffer(timeout_us))
+            if buffer is None:
+                continue
+            try:
+                frame = buffer_frame_payload(buffer)
+                if frame is None:
+                    continue
+                now = time.time()
+                if stats.first_frame_epoch_s is None:
+                    stats.first_frame_epoch_s = now
+                    if ready_event is not None:
+                        ready_event.set()
+                stats.last_frame_epoch_s = now
+                stats.frames_received += 1
+                if clock.should_analyze():
+                    from .video_writer import raw_bytes_to_frame
+
+                    data, width, height, pitch = frame
+                    accumulator.add(raw_bytes_to_frame(data, width, height, pitch))
+            finally:
+                with_camera_lock(lambda: stream.push_buffer(buffer))
+    finally:
+        try:
+            with_camera_lock(camera.stop_acquisition)
+        except Exception:
+            pass
+        if ready_event is not None:
+            ready_event.set()
+
+    stats.duration_s = clock.elapsed
+    return accumulator.fill(stats)

@@ -4,7 +4,9 @@ from pathlib import Path
 
 from .build_metadata import build_metadata_path_for_source, resolve_hsi_build_metadata
 from .modes import CaptureMode
+from .roi import SensorRoi
 from .scan_settings import ScanCaptureSettings, is_mono16_pixel_format
+from .spectral_calibration import CaptureGeometry
 from .video_writer import VideoCaptureResult, finalize_mono16_capture_result
 
 
@@ -15,7 +17,14 @@ def finalize_scan_capture_output(
     settings: ScanCaptureSettings,
     active_mode: CaptureMode,
     calibration_dir: Path | None,
+    applied_roi: SensorRoi | None = None,
 ) -> tuple[VideoCaptureResult, Path]:
+    """Write the build-params sidecar.
+
+    ``applied_roi`` is the ROI the camera reported back (offsets in sensor
+    pixels, size in output pixels); it pins the captured rows to sensor rows
+    for the spectral calibration.
+    """
     avi_path = Path(avi_path)
     source_video_path: str | None = None
 
@@ -29,9 +38,16 @@ def finalize_scan_capture_output(
         source_video_path = str(video_result.path)
 
     meta_path = build_metadata_path_for_source(avi_path)
+    binning_vertical = int(settings.binning.vertical)
+    if applied_roi is not None:
+        geometry = CaptureGeometry.from_applied_roi(applied_roi, binning_vertical)
+    else:
+        geometry = CaptureGeometry.from_requested(settings.roi, binning_vertical, video_result.height)
     build_meta = resolve_hsi_build_metadata(
         calibration_dir,
         frame_orientation=settings.frame_orientation,  # type: ignore[arg-type]
+        capture_geometry=geometry,
+        frame_width=video_result.width,
     )
     build_meta.write_json(
         meta_path,
@@ -54,6 +70,7 @@ def finalize_scan_capture_output(
             "source_video_path": source_video_path,
             "hsi_source_path": str(video_result.path),
             "hsi_source_data_type": video_result.source_data_type,
+            "sensor_offset_y": geometry.offset_y,
         },
     )
     return video_result, meta_path

@@ -137,8 +137,16 @@ def _fps_limits_from_spec() -> dict:
 
 
 def _set_frame_rate(prop_map, ic4, fps: float) -> None:
+    # The valid range depends on ROI/binning; clamp instead of letting an
+    # out-of-range request be rejected silently (which kept the old rate).
+    value = float(fps)
     try:
-        prop_map.try_set_value(ic4.PropId.ACQUISITION_FRAME_RATE, float(fps))
+        prop = prop_map.find_float(ic4.PropId.ACQUISITION_FRAME_RATE)
+        value = min(max(value, float(prop.minimum)), float(prop.maximum))
+    except Exception:
+        pass
+    try:
+        prop_map.try_set_value(ic4.PropId.ACQUISITION_FRAME_RATE, value)
     except Exception:
         pass
 
@@ -366,17 +374,19 @@ def apply_capture_settings(
         sensor_height=mode.height,
     )
 
-    # GenICam expresses Width/Height/OffsetX/OffsetY in *binned* pixels once
-    # BinningHorizontal/Vertical are set, so the ROI (kept in full-sensor
-    # coordinates) must be divided by the binning factors. Skipping this makes
-    # the camera emit frames half as wide as the requested Width, leaving the
-    # right half of every row filled with garbage padding.
+    # With BinningHorizontal/Vertical set, Width/Height are output (binned)
+    # pixels, so the ROI size (kept in full-sensor coordinates) is divided by
+    # the binning factors; skipping this makes the camera emit frames half as
+    # wide as the requested Width, the right half filled with padding.
+    # OffsetX/OffsetY on the DMM 37UX252-ML stay in *sensor* pixels: measured
+    # (Aravis, same camera firmware) by matching binned ROI frames against
+    # full binned frames — halving them moved the ROI to the wrong rows.
     bh = max(1, int(active_binning.horizontal))
     bv = max(1, int(active_binning.vertical))
     out_width = max(1, active_roi.width // bh)
     out_height = max(1, active_roi.height // bv)
-    out_offset_x = active_roi.offset_x // bh
-    out_offset_y = active_roi.offset_y // bv
+    out_offset_x = active_roi.offset_x
+    out_offset_y = active_roi.offset_y
 
     try:
         prop_map.set_value(ic4.PropId.OFFSET_AUTO_CENTER, "Off")
@@ -460,6 +470,7 @@ def _run_scan_capture(
     on_frame: Callable[[int], None] | None,
     camera_lock=None,
     on_stage: Callable[[str], None] | None = None,
+    on_frame_captured: Callable[[float, int | None], None] | None = None,
 ) -> tuple[VideoCaptureResult, Path]:
     def with_camera_lock(func):
         if camera_lock is None:
@@ -546,6 +557,13 @@ def _run_scan_capture(
                 raise
 
             try:
+                if on_frame_captured is not None:
+                    frame_number = None
+                    try:
+                        frame_number = int(image.meta_data.device_frame_number)
+                    except Exception:
+                        pass
+                    on_frame_captured(time.time(), frame_number)
                 frame_queue.put(
                     _QueuedFrame(
                         data=image_buffer_to_bytes(image),
@@ -577,9 +595,132 @@ def _run_scan_capture(
         settings=settings,
         active_mode=active_mode,
         calibration_dir=calibration_dir,
+        applied_roi=applied_roi,
     )
 
     return video_result, meta_path
+
+
+def _float_value(prop_map, prop_id) -> float | None:
+    try:
+        return float(prop_map.get_value_float(prop_id))
+    except Exception:
+        return None
+
+
+def _float_bounds(prop_map, prop_id) -> tuple[float | None, float | None]:
+    try:
+        prop = prop_map.find_float(prop_id)
+        return float(prop.minimum), float(prop.maximum)
+    except Exception:
+        return None, None
+
+
+def _run_light_probe(
+    ic4,
+    grabber,
+    prop_map,
+    mode: CaptureMode | None,
+    settings,
+    stop_event: Event,
+    ready_event: Event | None = None,
+    camera_lock=None,
+):
+    """Stream Mono16 frames with fixed exposure/gain and return LightStats."""
+
+    from .light_probe import LightAccumulator, LightStats, ProbeClock
+    from .video_writer import raw_bytes_to_frame
+
+    def with_camera_lock(func):
+        if camera_lock is None:
+            return func()
+        with camera_lock:
+            return func()
+
+    base_mode = with_camera_lock(lambda: mode or max_resolution_mode(prop_map))
+    active_mode = CaptureMode(base_mode.width, base_mode.height, float(settings.fps))
+    stats = LightStats(
+        exposure_us=float(settings.exposure_us),
+        gain_db=float(settings.gain_db),
+        requested_fps=float(settings.fps),
+    )
+    sink = ic4.SnapSink()
+
+    def configure() -> None:
+        try:
+            grabber.stream_stop()
+        except Exception:
+            pass
+        apply_capture_settings(
+            ic4,
+            prop_map,
+            active_mode,
+            settings.exposure_us,
+            "mono16",
+            roi=settings.roi,
+            gain_db=settings.gain_db,
+            binning=settings.binning,
+        )
+        stats.applied_fps = _float_value(prop_map, ic4.PropId.ACQUISITION_FRAME_RATE)
+        _, stats.fps_max = _float_bounds(prop_map, ic4.PropId.ACQUISITION_FRAME_RATE)
+        stats.exposure_min_us, stats.exposure_max_us = _float_bounds(
+            prop_map, ic4.PropId.EXPOSURE_TIME
+        )
+        stats.gain_min_db, stats.gain_max_db = _float_bounds(prop_map, ic4.PropId.GAIN)
+        applied_exposure = _float_value(prop_map, ic4.PropId.EXPOSURE_TIME)
+        if applied_exposure is not None:
+            stats.exposure_us = applied_exposure
+        applied_gain = _float_value(prop_map, ic4.PropId.GAIN)
+        if applied_gain is not None:
+            stats.gain_db = applied_gain
+        black = _float_value(prop_map, ic4.PropId.BLACK_LEVEL)
+        stats.black_level = float(black) if black is not None else 0.0
+        grabber.stream_setup(sink, setup_option=ic4.StreamSetupOption.ACQUISITION_START)
+
+    with_camera_lock(configure)
+    timeout_ms = _snap_timeout_ms(stats.applied_fps or float(settings.fps), stats.exposure_us)
+    accumulator = LightAccumulator(settings.frame_orientation, settings.metering_rows)
+    clock = ProbeClock(settings)
+
+    try:
+        while not stop_event.is_set() and not clock.expired(stats.frames_received):
+            try:
+                image = with_camera_lock(lambda: sink.snap_single(timeout_ms))
+            except Exception as exc:
+                if _is_snap_timeout(exc):
+                    continue
+                raise
+            try:
+                import time as _time
+
+                now = _time.time()
+                if stats.first_frame_epoch_s is None:
+                    stats.first_frame_epoch_s = now
+                    if ready_event is not None:
+                        ready_event.set()
+                stats.last_frame_epoch_s = now
+                stats.frames_received += 1
+                if clock.should_analyze():
+                    accumulator.add(
+                        raw_bytes_to_frame(
+                            image_buffer_to_bytes(image),
+                            image.image_type.width,
+                            image.image_type.height,
+                            image.pitch,
+                        )
+                    )
+            finally:
+                image.release()
+    finally:
+        try:
+            with_camera_lock(lambda: grabber.stream_stop())
+        except Exception:
+            pass
+        if ready_event is not None:
+            ready_event.set()
+
+    stats.duration_s = clock.elapsed
+    return accumulator.fill(stats)
 
 
 @dataclass
@@ -672,6 +813,7 @@ class Ic4Session:
         on_frame: Callable[[int], None] | None = None,
         camera_lock=None,
         on_stage: Callable[[str], None] | None = None,
+        on_frame_captured: Callable[[float, int | None], None] | None = None,
     ) -> tuple[VideoCaptureResult, Path]:
         stop = stop_event or Event()
         return _run_scan_capture(
@@ -686,6 +828,26 @@ class Ic4Session:
             on_frame,
             camera_lock=camera_lock,
             on_stage=on_stage,
+            on_frame_captured=on_frame_captured,
+        )
+
+    def measure_light(
+        self,
+        settings,
+        mode: CaptureMode | None = None,
+        stop_event: Event | None = None,
+        ready_event: Event | None = None,
+        camera_lock=None,
+    ):
+        return _run_light_probe(
+            self.ic4,
+            self.grabber,
+            self.grabber.device_property_map,
+            mode,
+            settings,
+            stop_event or Event(),
+            ready_event,
+            camera_lock=camera_lock,
         )
 
     def recover_after_capture(self) -> None:

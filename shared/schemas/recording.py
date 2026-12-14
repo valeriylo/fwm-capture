@@ -32,3 +32,10 @@ class RecordingStatus(BaseModel):
     source_data_type: str | None = None
     error: str | None = None
     started_at: str | None = None
+    camera_start_timestamp: str | None = None
+    camera_first_frame_timestamp: str | None = None
+    camera_last_frame_timestamp: str | None = None
+    requested_fps: float | None = None
+    applied_fps: float | None = None
+    measured_fps: float | None = None
+    frame_number_gaps: int | None = None

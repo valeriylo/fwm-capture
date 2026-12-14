@@ -298,6 +298,7 @@ class AravisSession:
         on_frame: Callable[[int], None] | None = None,
         camera_lock=None,
         on_stage: Callable[[str], None] | None = None,
+        on_frame_captured: Callable[[float, int | None], None] | None = None,
     ):
         from .aravis_capture import run_scan_capture
         from .scan_settings import ScanCaptureSettings
@@ -316,6 +317,27 @@ class AravisSession:
             on_frame,
             camera_lock=camera_lock,
             on_stage=on_stage,
+            on_frame_captured=on_frame_captured,
+        )
+
+    def measure_light(
+        self,
+        settings,
+        mode: CaptureMode | None = None,
+        stop_event: Event | None = None,
+        ready_event: Event | None = None,
+        camera_lock=None,
+    ):
+        from .aravis_capture import run_light_probe
+
+        return run_light_probe(
+            self.camera,
+            self.device,
+            mode,
+            settings,
+            stop_event or Event(),
+            ready_event,
+            camera_lock=camera_lock,
         )
 
     def close(self) -> None:

@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Any, Protocol
 
-from shared.schemas.camera import CameraStatus, CaptureModeInfo, CameraProperty
+from shared.schemas.camera import CameraProperty, CameraStatus, CaptureModeInfo
 from shared.schemas.recording import RecordingConfig, RecordingStatus
 
 
@@ -11,15 +11,22 @@ class ICaptureService(Protocol):
 
     async def disconnect(self) -> None: ...
 
-    def get_status(self) -> CameraStatus: ...
+    async def get_status(self) -> CameraStatus: ...
 
-    def list_modes(self) -> list[CaptureModeInfo]: ...
+    async def list_modes(self) -> list[CaptureModeInfo]: ...
 
-    def get_properties(self) -> list[CameraProperty]: ...
+    async def get_properties(self) -> list[CameraProperty]: ...
 
-    async def set_properties(self, values: dict[str, float | int | str]) -> list[CameraProperty]: ...
+    async def set_properties(
+        self,
+        values: dict[str, float | int | str],
+    ) -> list[CameraProperty]: ...
 
-    async def start_preview(self, mode: str | None = None, pixel_format: str = "mono8") -> None: ...
+    async def start_preview(
+        self,
+        mode: str | None = None,
+        pixel_format: str = "mono8",
+    ) -> None: ...
 
     async def stop_preview(self) -> None: ...
 
@@ -27,4 +34,21 @@ class ICaptureService(Protocol):
 
     async def stop_recording(self, recording_id: str) -> RecordingStatus: ...
 
-    def get_recording_status(self, recording_id: str) -> RecordingStatus: ...
+    async def get_recording_status(self, recording_id: str) -> RecordingStatus: ...
+
+    async def measure_light(
+        self,
+        settings: Any,
+        *,
+        mode: str | None = None,
+        stop_event: Any = None,
+        ready_event: Any = None,
+    ) -> Any: ...
+
+    async def get_frame_times(self, recording_id: str) -> list[float]: ...
+
+    async def attach_recording_metadata(
+        self,
+        recording_id: str,
+        metadata: dict[str, Any],
+    ) -> None: ...

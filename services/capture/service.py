@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 from shared.contracts.capture import ICaptureService
 from shared.schemas.camera import CameraProperty, CameraStatus, CaptureModeInfo
 from shared.schemas.hsi import Binning, Roi
 from shared.schemas.recording import RecordingConfig, RecordingStatus
+from tis_camera.light_probe import LightProbeSettings, LightStats
 
 from .manager import CameraManager
 from .preview import PreviewController
@@ -28,6 +31,8 @@ class CaptureService:
             recordings_dir=recordings_dir,
             calibration_dir=calibration_dir,
         )
+        self._probe_lock = asyncio.Lock()
+        self._probe_active = False
 
     async def _run(self, func, *args, **kwargs):
         loop = asyncio.get_running_loop()
@@ -79,6 +84,8 @@ class CaptureService:
     ) -> None:
         if self._recording.is_recording():
             raise RuntimeError("Cannot start preview during recording")
+        if self._probe_active:
+            raise RuntimeError("Cannot start preview during light measurement")
         from tis_camera.binning import SensorBinning
         from tis_camera.roi import SensorRoi
 
@@ -112,15 +119,72 @@ class CaptureService:
     async def start_recording(self, config: RecordingConfig) -> RecordingStatus:
         if not self._manager.is_connected:
             raise RuntimeError("Camera is not connected")
+        if self._probe_active:
+            raise RuntimeError("Cannot start recording during light measurement")
         if self._preview.is_active:
             await self._run(self._preview.stop)
         return await self._run(self._recording.start, config)
+
+    async def measure_light(
+        self,
+        settings: LightProbeSettings,
+        *,
+        mode: str | None = None,
+        stop_event: threading.Event | None = None,
+        ready_event: threading.Event | None = None,
+    ) -> LightStats:
+        """Stream frames with fixed exposure/gain and return light statistics.
+
+        Runs on its own thread (not the single capture executor) so status
+        queries stay responsive; the camera lock is taken per camera call.
+        """
+
+        if not self._manager.is_connected:
+            raise RuntimeError("Camera is not connected")
+        if self._recording.is_recording():
+            raise RuntimeError("Cannot measure light while recording")
+        if self._probe_lock.locked():
+            raise RuntimeError("Light measurement is already running")
+        async with self._probe_lock:
+            if self._preview.is_active:
+                await self._run(self._preview.stop)
+            self._probe_active = True
+            try:
+                session = self._manager.session
+                capture_mode = self._manager.resolve_mode(mode)
+                return await asyncio.to_thread(
+                    session.measure_light,
+                    settings,
+                    capture_mode,
+                    stop_event,
+                    ready_event,
+                    self._manager._lock,
+                )
+            finally:
+                self._probe_active = False
+                if stop_event is not None:
+                    stop_event.set()
+                await self._run(self._recover_after_probe)
+
+    def _recover_after_probe(self) -> None:
+        with self._manager._lock:
+            self._manager._recover_session_unlocked()
 
     async def stop_recording(self, recording_id: str) -> RecordingStatus:
         return await self._run(self._recording.stop, recording_id)
 
     async def get_recording_status(self, recording_id: str) -> RecordingStatus:
         return self._recording.get_status(recording_id)
+
+    async def get_frame_times(self, recording_id: str) -> list[float]:
+        return self._recording.get_frame_times(recording_id)
+
+    async def attach_recording_metadata(
+        self,
+        recording_id: str,
+        metadata: dict[str, Any],
+    ) -> None:
+        await self._run(self._recording.attach_metadata, recording_id, metadata)
 
     async def list_recordings(self) -> list[dict]:
         return await self._run(self._list_recordings)

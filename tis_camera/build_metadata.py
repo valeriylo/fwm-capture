@@ -8,6 +8,7 @@ from typing import Any, Literal
 import numpy as np
 
 from .roi import SensorRoi
+from .spectral_calibration import CaptureGeometry, load_spectral_calibration
 
 FrameOrientation = Literal["h", "v"]
 
@@ -23,6 +24,9 @@ class CaptureBuildMetadata:
     rotation_angle: float | None = None
     pitch: float = 0.3
     tangent: float = 0.0
+    # Spectral calibration + capture geometry the bands were derived from; lets
+    # the build service relabel bands when the build ROI is overridden.
+    spectral_geometry: dict[str, Any] | None = None
 
     def to_build_params_dict(self, *, capture_settings: dict | None = None) -> dict[str, Any]:
         roi_dict = self.roi.to_fw_monitor_roi() if self.roi else None
@@ -42,6 +46,8 @@ class CaptureBuildMetadata:
         }
         if capture_settings:
             payload["capture_settings"] = capture_settings
+        if self.spectral_geometry:
+            payload["spectral_geometry"] = self.spectral_geometry
         return payload
 
     def write_json(self, path: Path, *, capture_settings: dict | None = None) -> Path:
@@ -124,11 +130,16 @@ def resolve_hsi_build_metadata(
     calibration_dir: Path | None,
     *,
     frame_orientation: FrameOrientation | None = None,
+    capture_geometry: CaptureGeometry | None = None,
+    frame_width: int | None = None,
 ) -> CaptureBuildMetadata:
     """
     Build HSBuilder metadata from calibration profile.
 
-    Uses spectral ROI and wavelengths from calibration — not the sensor capture ROI.
+    With a spectral calibration (``spectral_calibration.json``) and the
+    geometry of the captured frames, the build ROI is the frame rows inside
+    the calibrated wavelength range and every row gets its own wavelength.
+    Otherwise the profile's static ROI and wavelength list are used.
     """
     profile: dict[str, Any] = {}
     roi: SensorRoi | None = None
@@ -139,16 +150,45 @@ def resolve_hsi_build_metadata(
         roi = load_roi_from_calibration(calibration_dir)
         wavelengths = load_wavelengths_from_calibration(calibration_dir)
 
-    if roi is None:
-        roi = default_spectral_roi()
-    if not wavelengths:
-        wavelengths = default_spectral_wavelengths_nm()
-
     # Calibration profile is authoritative for the spectral geometry; the
     # per-recording request only acts as a fallback when the profile is silent.
     orientation = profile.get("frame_orientation") or frame_orientation or "h"
     if orientation not in ("h", "v"):
         orientation = "h"
+
+    spectral = load_spectral_calibration(calibration_dir)
+    if spectral is not None and capture_geometry is not None and orientation == "h":
+        layout = spectral.band_layout(capture_geometry)
+        if layout is not None:
+            width = int(frame_width) if frame_width else 100_000  # slices clamp to the frame
+            return CaptureBuildMetadata(
+                roi=SensorRoi.from_xywh(0, layout.row_start, width, layout.bands),
+                wavelengths_nm=layout.wavelengths_nm,
+                frame_orientation="h",
+                flip_wavelengths=layout.flip,
+                rotation_angle=profile.get("rotation_angle"),
+                pitch=float(profile.get("pitch", 0.3)),
+                tangent=float(profile.get("tangent", 0.0)),
+                spectral_geometry={
+                    "calibration": {
+                        "zero_order_row": spectral.zero_order_row,
+                        "side": spectral.side,
+                        "coefficients": list(spectral.coefficients),
+                        "range_nm": list(spectral.range_nm),
+                        "method": spectral.method,
+                        "created_at": spectral.created_at,
+                    },
+                    "capture": capture_geometry.to_dict(),
+                    "band_rows": [layout.row_start, layout.row_end],
+                    "coverage_nm": list(layout.coverage_nm),
+                    "complete": layout.complete,
+                },
+            )
+
+    if roi is None:
+        roi = default_spectral_roi()
+    if not wavelengths:
+        wavelengths = default_spectral_wavelengths_nm()
 
     return CaptureBuildMetadata(
         roi=roi,

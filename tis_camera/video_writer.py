@@ -559,7 +559,7 @@ def finalize_mono16_capture_result(
         return video_result
 
     frames_dir = Path(avi_path).parent / f"{Path(avi_path).stem}_frames"
-    extract_mono16_video_to_png_frames(video_result.path, frames_dir)
+    frames_dir = extract_mono16_video_to_png_frames(video_result.path, frames_dir)
     return VideoCaptureResult(
         path=frames_dir,
         source_data_type="images",
