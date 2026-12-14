@@ -284,3 +284,28 @@ def test_positioning_to_start_uses_travel_speed_not_scan_speed() -> None:
         assert stage.move_speeds[0] == 20_000  # plan's scan speed is 964
 
     asyncio.run(run())
+
+
+def test_stage_profile_uses_remembered_slider_before_it_reconnects(tmp_path) -> None:
+    """After a restart the card calibration is found without a slider connection."""
+
+    from services.acquisition.stage_profile import StageProfileStore
+    from shared.hardware_memory import HardwareMemory
+    from shared.schemas.acquisition import PixelAspectRequest
+
+    memory = HardwareMemory(tmp_path / "hardware.json")
+    memory.remember_slider("ble-address", "YC Onion", "CE5FB902E1A4F7")
+    store = StageProfileStore(tmp_path / "stage")
+    store.save(store.load("CE5FB902E1A4F7").model_copy(update={"units_per_line": 181.8}))
+    stage = FakeStage()
+    stage.connected = False  # FakeStage reports no device_id, like a fresh server
+    service = AcquisitionService(FakeCapture(), stage, profile_store=StageProfileStore(tmp_path / "stage"), memory=memory)
+
+    profile = asyncio.run(service.get_stage_profile())
+    assert profile.device_id == "CE5FB902E1A4F7"
+    assert profile.units_per_line == 181.8
+
+    # Without memory the old behaviour stays: an empty "unknown" profile.
+    bare = AcquisitionService(FakeCapture(), stage, profile_store=StageProfileStore(tmp_path / "stage"))
+    assert asyncio.run(bare.get_stage_profile()).device_id == "unknown"
+    assert PixelAspectRequest(source_path="x").save is True

@@ -299,6 +299,7 @@ class AravisSession:
         camera_lock=None,
         on_stage: Callable[[str], None] | None = None,
         on_frame_captured: Callable[[float, int | None], None] | None = None,
+        on_diagnostics: Callable[[dict], None] | None = None,
     ):
         from .aravis_capture import run_scan_capture
         from .scan_settings import ScanCaptureSettings
@@ -318,6 +319,8 @@ class AravisSession:
             camera_lock=camera_lock,
             on_stage=on_stage,
             on_frame_captured=on_frame_captured,
+            on_diagnostics=on_diagnostics,
+            camera_serial=getattr(self.connected, "serial", None),
         )
 
     def measure_light(

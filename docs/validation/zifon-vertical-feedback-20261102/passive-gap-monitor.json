@@ -1,0 +1,27 @@
+[
+  {
+    "elapsed_s": 0.01,
+    "radio_gap_count": 10,
+    "max_gap_ms": 981,
+    "operation": null,
+    "phase": "polling",
+    "age_ms": 24,
+    "last_operation": {
+      "kind": "scan_right",
+      "value": 364,
+      "result": {
+        "reason": "0",
+        "stop_confirmed": "1",
+        "head_off_confirmed": "0",
+        "reached": "1",
+        "requested_tenths": "364",
+        "travel_tenths": "369",
+        "start_H_raw": "2405",
+        "H_raw": "3169",
+        "V_raw": "2689",
+        "elapsed_ms": "2193"
+      }
+    },
+    "fault": false
+  }
+]

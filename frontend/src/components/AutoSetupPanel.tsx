@@ -16,11 +16,10 @@ import {
   TextField,
   Typography,
 } from '@mui/material'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { api } from '../api/client'
 import type {
-  PixelAspectResult,
   AutoSetupPlan,
   AutoSetupState,
   AutoSetupStatus,
@@ -75,9 +74,6 @@ export function AutoSetupPanel({
   // 'square' = step mode with the slider profile's calibrated square-pixel step.
   const [samplingMode, setSamplingMode] = useState<SamplingMode | 'square'>('lines')
   const [modeTouched, setModeTouched] = useState(false)
-  const [cardSource, setCardSource] = useState('')
-  const [cardResult, setCardResult] = useState<PixelAspectResult | null>(null)
-  const queryClient = useQueryClient()
   const [lines, setLines] = useState(1024)
   const [duration, setDuration] = useState(10)
   const [unitsPerLine, setUnitsPerLine] = useState(10)
@@ -103,10 +99,6 @@ export function AutoSetupPanel({
     queryKey: ['stage-profile'],
     queryFn: api.getStageProfile,
   })
-  const { data: recordingFiles } = useQuery({
-    queryKey: ['recording-files'],
-    queryFn: api.listRecordingFiles,
-  })
   const squareStep1x = stageProfile?.units_per_line ?? null
   const binH = baseSettings?.binning?.horizontal ?? 1
   const squareStep = squareStep1x != null ? squareStep1x * binH : null
@@ -114,16 +106,6 @@ export function AutoSetupPanel({
   useEffect(() => {
     if (!modeTouched && squareStep1x != null) setSamplingMode('square')
   }, [modeTouched, squareStep1x])
-
-  const calibrateCard = useMutation({
-    mutationFn: () => api.calibratePixelAspect({ source_path: cardSource, object: 'id1_card', long_side: 'along' }),
-    onSuccess: (result) => {
-      setError(null)
-      setCardResult(result)
-      queryClient.invalidateQueries({ queryKey: ['stage-profile'] })
-    },
-    onError: (err: Error) => setError(err.message),
-  })
 
   const live = remote ?? setup
   const running = !!live && !TERMINAL.has(live.state)
@@ -231,29 +213,8 @@ export function AutoSetupPanel({
               ? `Квадратный пиксель: ${squareStep1x.toFixed(1)} ед./строку при биннинге 1` +
                 (stageProfile?.mm_per_pixel ? `, пиксель ${stageProfile.mm_per_pixel.toFixed(4)} мм` : '') +
                 (stageProfile?.mm_per_unit && distanceUnits ? `, A↔B ${(distanceUnits * stageProfile.mm_per_unit).toFixed(0)} мм` : '')
-              : 'Квадратный пиксель не откалиброван: отсканируйте банковскую карту (85.60×53.98 мм) длинной стороной вдоль хода слайдера целиком внутри A↔B и откалибруйте по этой записи.'}
+              : 'Квадратный пиксель не откалиброван (Сборка HSI → «Масштаб: квадратный пиксель»): шаг берётся из числа строк или длительности.'}
           </Typography>
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { sm: 'center' } }}>
-            <FormControl size="small" sx={{ minWidth: 260 }}>
-              <InputLabel>Скан с картой</InputLabel>
-              <Select value={cardSource} label="Скан с картой" onChange={(event) => setCardSource(event.target.value)} disabled={running}>
-                {(recordingFiles?.files ?? []).map((file) => (
-                  <MenuItem key={file.path} value={file.path}>
-                    {file.name}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-            <Button variant="outlined" size="small" onClick={() => calibrateCard.mutate()} disabled={!cardSource || running || calibrateCard.isPending}>
-              {calibrateCard.isPending ? 'Считаю…' : 'Калибровать по карте'}
-            </Button>
-            {cardResult && (
-              <Typography variant="caption">
-                1 строка = {cardResult.measurement.aspect.toFixed(3)} пикс. → шаг {cardResult.square_units_per_line_1x.toFixed(1)} ед./строку
-                {cardResult.warnings.length ? ` (${cardResult.warnings.join('; ')})` : ''}
-              </Typography>
-            )}
-          </Stack>
 
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ alignItems: { sm: 'center' } }}>
             <Button

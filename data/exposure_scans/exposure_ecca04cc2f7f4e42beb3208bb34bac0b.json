@@ -1,0 +1,129 @@
+{
+  "job_id": "exposure_ecca04cc2f7f4e42beb3208bb34bac0b",
+  "status": "completed",
+  "phase": "completed",
+  "pass_index": 3,
+  "direction": "right",
+  "speed": 6,
+  "progress_deg": 30.8,
+  "passes": [
+    {
+      "frames": 75,
+      "pixels": 8908800,
+      "minimum": 0,
+      "maximum": 255,
+      "p01": 0,
+      "p99": 84,
+      "bright": 186.0,
+      "bright_fraction": 0.7294117647058823,
+      "near_clipped_fraction": 1.7623024425287355e-05,
+      "worst_row_near_clipped_fraction": 0.0009765625,
+      "full_scale": 255,
+      "near_clip_threshold": 253,
+      "first_h": 109.4,
+      "last_h": 139.5,
+      "max_step_deg": 2.0,
+      "max_frame_gap_s": 0.025204792036674917,
+      "elapsed_s": 1.850148083991371,
+      "pass_index": 1,
+      "direction": "right",
+      "settings": {
+        "exposure_us": 8333.0,
+        "gain_db": 48.0
+      },
+      "coverage_limit_deg": 2.5
+    },
+    {
+      "frames": 78,
+      "pixels": 9265152,
+      "minimum": 0,
+      "maximum": 255,
+      "p01": 0,
+      "p99": 82,
+      "bright": 188.0,
+      "bright_fraction": 0.7372549019607844,
+      "near_clipped_fraction": 1.759280365826702e-05,
+      "worst_row_near_clipped_fraction": 0.0009765625,
+      "full_scale": 255,
+      "near_clip_threshold": 253,
+      "first_h": 139.5,
+      "last_h": 108.3,
+      "max_step_deg": 2.0,
+      "max_frame_gap_s": 0.025158542091958225,
+      "elapsed_s": 1.9252064160536975,
+      "pass_index": 2,
+      "direction": "left",
+      "settings": {
+        "exposure_us": 8333.0,
+        "gain_db": 48.0
+      },
+      "coverage_limit_deg": 2.5
+    },
+    {
+      "frames": 76,
+      "pixels": 9027584,
+      "minimum": 0,
+      "maximum": 255,
+      "p01": 0,
+      "p99": 81,
+      "bright": 179.0,
+      "bright_fraction": 0.7019607843137254,
+      "near_clipped_fraction": 1.761268574183303e-05,
+      "worst_row_near_clipped_fraction": 0.0009765625,
+      "full_scale": 255,
+      "near_clip_threshold": 253,
+      "first_h": 108.3,
+      "last_h": 139.1,
+      "max_step_deg": 2.0,
+      "max_frame_gap_s": 0.02534858393482864,
+      "elapsed_s": 1.8752597499405965,
+      "pass_index": 3,
+      "direction": "right",
+      "settings": {
+        "exposure_us": 8333.0,
+        "gain_db": 48.0
+      },
+      "coverage_limit_deg": 2.5
+    }
+  ],
+  "error": null,
+  "request": {
+    "scan": {
+      "direction": "right",
+      "speed": 3,
+      "angle_deg": 30.0,
+      "center_h": 123.8
+    },
+    "mode": "2048x1536@60",
+    "pixel_format": "mono8",
+    "binning": {
+      "horizontal": 2,
+      "vertical": 2
+    },
+    "roi": null,
+    "exposure_us": 8333.0,
+    "gain_db": 48.0,
+    "y_start": 522,
+    "y_end": 638,
+    "max_exposure_us": null
+  },
+  "original": {
+    "exposure_us": 8333.0,
+    "gain_db": 48.0
+  },
+  "recommended": {
+    "exposure_us": 8333.0,
+    "gain_db": 48.0
+  },
+  "verified": false,
+  "left_h": 108.8,
+  "right_h": 138.8,
+  "camera_serial": "02524135",
+  "report_path": "/Users/mac/Desktop/CSBS/data/exposure_scans/exposure_ecca04cc2f7f4e42beb3208bb34bac0b.json",
+  "restored": false,
+  "warnings": [
+    "Проверка яркости на H6 не подтверждает отсутствие смаза на рабочей скорости.",
+    "Три прохода выполнены, но целевая яркость не достигнута. Применены значения третьего прохода; проверьте сцену или повторите подбор."
+  ],
+  "exposure_cap_us": 8333.333333333334
+}

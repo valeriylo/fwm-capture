@@ -1,0 +1,46 @@
+{
+  "job_id": "exposure_0536ead057e845d096500896cbe58f40",
+  "status": "failed",
+  "phase": "failed",
+  "pass_index": 1,
+  "direction": "right",
+  "speed": 6,
+  "progress_deg": 0,
+  "passes": [],
+  "error": "Поворот прерван: движение не обнаружено.",
+  "request": {
+    "scan": {
+      "direction": "right",
+      "speed": 3,
+      "angle_deg": 30.0,
+      "center_h": 123.8
+    },
+    "mode": "2048x1536@60",
+    "pixel_format": "mono8",
+    "binning": {
+      "horizontal": 2,
+      "vertical": 2
+    },
+    "roi": null,
+    "exposure_us": 8333.0,
+    "gain_db": 48.0,
+    "y_start": 522,
+    "y_end": 638,
+    "max_exposure_us": null
+  },
+  "original": {
+    "exposure_us": 8333.0,
+    "gain_db": 48.0
+  },
+  "recommended": null,
+  "verified": false,
+  "left_h": 108.8,
+  "right_h": 138.8,
+  "camera_serial": "02524135",
+  "report_path": "/Users/mac/Desktop/CSBS/data/exposure_scans/exposure_0536ead057e845d096500896cbe58f40.json",
+  "restored": true,
+  "warnings": [
+    "Проверка яркости на H6 не подтверждает отсутствие смаза на рабочей скорости."
+  ],
+  "exposure_cap_us": 8333.333333333334
+}

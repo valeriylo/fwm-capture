@@ -1,0 +1,11 @@
+{
+  "connected": true,
+  "model": "DMM 37UX252-ML",
+  "serial": "02524135",
+  "vendor": "The Imaging Source Europe GmbH",
+  "usb_speed": "USB 3.1",
+  "preview_active": false,
+  "recording_active": false,
+  "dark_current_active": false,
+  "error": null
+}

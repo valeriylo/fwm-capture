@@ -69,8 +69,6 @@ Baumer_App/
 │   ├── modes.py
 │   └── raw_writer.py
 │
-├── fw_monitor_hs-*.whl           # HSI library wheel (Python 3.10)
-│   └── hs/                        # HSBuilder, HSImage, ComplexedData, viewer
 │
 ├── config/
 │   ├── settings.yaml              # Пути data/, порты, лимиты
@@ -106,7 +104,7 @@ Baumer_App/
 
 1. **`tis_camera/`** — низкоуровневый драйвер, не знает про HTTP.
 2. **`services/capture/`** — бизнес-логика съёмки, использует `tis_camera`.
-3. **`services/hsi/`** — только адаптация `build_csi`, без собственных алгоритмов.
+3. **`services/hsi/`** — локальная сборка push-broom, TIFF/ENVI и RGB без внешнего HSI wheel; см. [INTEGRATION_HSI.md](INTEGRATION_HSI.md).
 4. **`services/web_api/`** — тонкие роутеры, делегируют в сервисы.
 5. **`shared/`** — контракты и схемы, общие для API и сервисов.
 6. **`frontend/`** — только UI, вся логика на backend.

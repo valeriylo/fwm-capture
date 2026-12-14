@@ -1,0 +1,49 @@
+{
+  "version": "4.7-dev",
+  "capabilities": {
+    "live": "1",
+    "version": "4.7-dev",
+    "heartbeat_ms": "750",
+    "vertical": "1",
+    "points": "1",
+    "experimental": "1"
+  },
+  "radio_status": {
+    "ready": "1",
+    "phase": "IDLE",
+    "used": "0",
+    "stable_probe": "0",
+    "TX_RF": "41",
+    "CONFIG": "7C",
+    "EN_AA": "00",
+    "FEATURE": "00",
+    "DYNPD": "00",
+    "RETR": "5F",
+    "H_raw": "0",
+    "V_raw": "0",
+    "transport": "NATIVE",
+    "RF_REG": "76",
+    "RF_SETUP": "01",
+    "AW": "03",
+    "FIFO": "11",
+    "IRQ": "0E",
+    "RX_RF": "40",
+    "OBSERVE_TX": "00",
+    "CE_GPIO": "0"
+  },
+  "flashed": true,
+  "flash_hash_verified": true,
+  "commands": [
+    "CAPS",
+    "STATUS",
+    "ANGLES"
+  ],
+  "motion_commands_sent": false,
+  "head_functions_physically_tested": false,
+  "application_sha256": "7a35834e12eb7ca49ee1bfad73e6b9d0d8713b5dc0010beeb8418bcf1724765b",
+  "board": "ESP32-D0WD-V3 rev.3.1",
+  "port": "/dev/cu.usbserial-210",
+  "upload_baud": 115200,
+  "csbs_reconnected": true,
+  "csbs_report": "csbs-status.json"
+}

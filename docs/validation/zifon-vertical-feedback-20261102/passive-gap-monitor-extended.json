@@ -1,0 +1,16 @@
+{
+  "worst_age_ms": 149,
+  "events": [
+    {
+      "elapsed_s": 0.01,
+      "radio_gap_count": 16,
+      "max_gap_ms": 981,
+      "age_ms": 58,
+      "operation": null,
+      "phase": "polling",
+      "fault": false,
+      "h_raw": 3169,
+      "v_raw": 2689
+    }
+  ]
+}

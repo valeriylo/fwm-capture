@@ -10,5 +10,6 @@ HSI_DIR = DATA_DIR / "hsi"
 EXPORTS_DIR = DATA_DIR / "exports"
 CALIBRATION_DIR = DATA_DIR / "calibration"
 JOBS_DIR = DATA_DIR / "jobs"
+DARK_CURRENT_DIR = DATA_DIR / "dark_current"
 
 DEFAULT_CALIBRATION_PROFILE = os.environ.get("HSI_CALIBRATION_PROFILE", "default")

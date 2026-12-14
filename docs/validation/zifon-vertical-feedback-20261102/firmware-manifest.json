@@ -1,0 +1,23 @@
+{
+  "version": "4.9-dev",
+  "board": "ESP32-D0WD-V3 rev3.1",
+  "port": "/dev/cu.usbserial-110",
+  "upload_speed": 115200,
+  "write_verified": true,
+  "build": {
+    "program_bytes": 323452,
+    "static_ram_bytes": 22996
+  },
+  "files": [
+    {
+      "path": "firmware/artifacts/yt2000_csbs_v4_9/yt2000_csbs.ino.bin",
+      "bytes": 323600,
+      "sha256": "78be3618b15ccbaba0b04d3b8b6a0c3afe9a49c60186f226fa20315963262824"
+    },
+    {
+      "path": "firmware/artifacts/yt2000_csbs_v4_9/yt2000_csbs.ino.merged.bin",
+      "bytes": 4194304,
+      "sha256": "273136a817f7760366cf0fc92a10077a454f50ce5924ae535daedb51129c0c9d"
+    }
+  ]
+}

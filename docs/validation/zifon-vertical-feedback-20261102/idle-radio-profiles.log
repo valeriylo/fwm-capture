@@ -1,0 +1,781 @@
+> 
+CAPS
+YT2000 CSBS control v4.9-dev; vertical hold/query interleaving; angle-bounded scan; continuous qualified session; explicit LIVE ON; boot POWER_DOWN
+> 
+CAPS
+CAPS live=1 version=4.9-dev heartbeat_ms=750 vertical=1 points=1 scan=1 vertical_poll=1 link_diag=1 experimental=1
+> HYBRID
+> PERIOD 20
+> POWER 0
+> LIVE ON
+> STATUS
+> PING
+HYBRID observed-PCF TX + native full5 CRC16 RX selected; radio remains OFF
+PERIOD stored; radio remains OFF
+POWER stored; radio remains OFF
+POINTS A_known=0 A_H_raw=0 A_V_raw=0 B_known=0 B_H_raw=0 B_V_raw=0
+LIVE_BEGIN active=1 qualify_ms=3000 heartbeat_ms=750
+LIVE_STATE active=1 ready=0 known=0 age_ms=0 H_raw=0 V_raw=0 H_speed=0 V_speed=0 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+STATUS ready=1 phase=IDLE used=0 stable_probe=0 TX_RF=41 CONFIG=7F EN_AA=01 FEATURE=00 DYNPD=00 RETR=00 H_raw=0 V_raw=0 transport=HYBRID_FULL_RX RF_REG=40 RF_SETUP=01 AW=03 FIFO=11 IRQ=2E RX_RF=40 OBSERVE_TX=00 CE_GPIO=1
+TX_ADDR_SPI=E122AA0AAA power=0
+RX_ADDR_SPI=9070115505 width=10
+SPEED_STATE known=0 H=0 V=0 age_ms=0
+ANGLES known=0 fresh=0 age_ms=NA H=NA V=NA model=LCD_EMPIRICAL_V1
+FEEDBACK t_ms=4 phase=IDLE count=1 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+LIVE_STATE active=1 ready=0 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=4 max_gap_ms=41 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=9 max_gap_ms=41 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=14 max_gap_ms=41 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=19 max_gap_ms=41 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=24 max_gap_ms=41 gap_count=0
+FEEDBACK t_ms=503 phase=IDLE count=25 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=29 max_gap_ms=41 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=34 max_gap_ms=41 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=39 max_gap_ms=41 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=42 max_gap_ms=60 gap_count=0
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=47 max_gap_ms=60 gap_count=0
+> PING
+FEEDBACK t_ms=1043 phase=IDLE count=50 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=52 max_gap_ms=60 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=57 max_gap_ms=60 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=62 max_gap_ms=60 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=67 max_gap_ms=60 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=71 max_gap_ms=60 gap_count=0
+FEEDBACK t_ms=1564 phase=IDLE count=75 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=76 max_gap_ms=60 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=79 max_gap_ms=60 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=36 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=83 max_gap_ms=60 gap_count=0
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=87 max_gap_ms=60 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=92 max_gap_ms=60 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=97 max_gap_ms=60 gap_count=0
+> PING
+FEEDBACK t_ms=2143 phase=IDLE count=100 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+LIVE_STATE active=1 ready=0 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=102 max_gap_ms=60 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=105 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=110 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=115 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=120 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=57 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=123 max_gap_ms=61 gap_count=0
+FEEDBACK t_ms=2724 phase=IDLE count=125 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=128 max_gap_ms=61 gap_count=0
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=133 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=138 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=143 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=148 max_gap_ms=61 gap_count=0
+FEEDBACK t_ms=3224 phase=IDLE count=150 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=153 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=158 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=163 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=168 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=173 max_gap_ms=61 gap_count=0
+FEEDBACK t_ms=3723 phase=IDLE count=175 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=178 max_gap_ms=61 gap_count=0
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=183 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=188 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=193 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=196 max_gap_ms=61 gap_count=0
+> PING
+FEEDBACK t_ms=4283 phase=IDLE count=200 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=200 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=204 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=209 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=212 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=217 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=222 max_gap_ms=61 gap_count=0
+FEEDBACK t_ms=4843 phase=IDLE count=225 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=227 max_gap_ms=61 gap_count=0
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=232 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=237 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=242 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=247 max_gap_ms=61 gap_count=0
+> PING
+FEEDBACK t_ms=5343 phase=IDLE count=250 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=252 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=257 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=262 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=267 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=272 max_gap_ms=61 gap_count=0
+FEEDBACK t_ms=5843 phase=IDLE count=275 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=277 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=282 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=286 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=289 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=294 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=299 max_gap_ms=61 gap_count=0
+FEEDBACK t_ms=6404 phase=IDLE count=300 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=304 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=309 max_gap_ms=61 gap_count=0
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=314 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=318 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=322 max_gap_ms=61 gap_count=0
+FEEDBACK t_ms=6943 phase=IDLE count=325 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=327 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=332 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=337 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=342 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=347 max_gap_ms=61 gap_count=0
+FEEDBACK t_ms=7443 phase=IDLE count=350 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=352 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=357 max_gap_ms=61 gap_count=0
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=362 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=366 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=370 max_gap_ms=61 gap_count=0
+> PING
+FEEDBACK t_ms=7983 phase=IDLE count=375 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=375 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=380 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=384 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=389 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=394 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=399 max_gap_ms=61 gap_count=0
+FEEDBACK t_ms=8503 phase=IDLE count=400 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=404 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=409 max_gap_ms=61 gap_count=0
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=414 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=419 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=424 max_gap_ms=61 gap_count=0
+FEEDBACK t_ms=9003 phase=IDLE count=425 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=429 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=434 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=439 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=444 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=449 max_gap_ms=61 gap_count=0
+FEEDBACK t_ms=9504 phase=IDLE count=450 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=454 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=459 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=464 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=469 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=474 max_gap_ms=61 gap_count=0
+FEEDBACK t_ms=10003 phase=IDLE count=475 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=479 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=484 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=489 max_gap_ms=61 gap_count=0
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=494 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=499 max_gap_ms=61 gap_count=0
+FEEDBACK t_ms=10503 phase=IDLE count=500 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=504 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=509 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=514 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=519 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=524 max_gap_ms=61 gap_count=0
+FEEDBACK t_ms=11003 phase=IDLE count=525 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=529 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=534 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=539 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=544 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=549 max_gap_ms=61 gap_count=0
+FEEDBACK t_ms=11503 phase=IDLE count=550 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=554 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=559 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=564 max_gap_ms=61 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=569 max_gap_ms=61 gap_count=0
+> LIVE OFF
+LIVE_END radio=POWER_DOWN
+> POWER 1
+> LIVE ON
+> STATUS
+> PING
+POWER stored; radio remains OFF
+POINTS A_known=0 A_H_raw=0 A_V_raw=0 B_known=0 B_H_raw=0 B_V_raw=0
+LIVE_BEGIN active=1 qualify_ms=3000 heartbeat_ms=750
+LIVE_STATE active=1 ready=0 known=1 age_ms=22 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+STATUS ready=1 phase=IDLE used=0 stable_probe=0 TX_RF=41 CONFIG=7F EN_AA=01 FEATURE=00 DYNPD=00 RETR=00 H_raw=3184 V_raw=1924 transport=HYBRID_FULL_RX RF_REG=40 RF_SETUP=03 AW=03 FIFO=11 IRQ=2E RX_RF=40 OBSERVE_TX=00 CE_GPIO=1
+TX_ADDR_SPI=E122AA0AAA power=1
+RX_ADDR_SPI=9070115505 width=10
+SPEED_STATE known=1 H=1 V=8 age_ms=25
+ANGLES known=1 fresh=1 age_ms=25 H=154.1 V=015.0 H_raw=3184 V_raw=1924 model=LCD_EMPIRICAL_V1
+FEEDBACK t_ms=3 phase=IDLE count=1 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+LIVE_STATE active=1 ready=0 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=5 max_gap_ms=21 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=10 max_gap_ms=21 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=15 max_gap_ms=21 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=20 max_gap_ms=21 gap_count=0
+> PING
+FEEDBACK t_ms=484 phase=IDLE count=25 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+LIVE_STATE active=1 ready=0 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=25 max_gap_ms=21 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=29 max_gap_ms=39 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=33 max_gap_ms=40 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=37 max_gap_ms=41 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=42 max_gap_ms=41 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=47 max_gap_ms=41 gap_count=0
+FEEDBACK t_ms=1043 phase=IDLE count=50 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=52 max_gap_ms=41 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=57 max_gap_ms=41 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=62 max_gap_ms=41 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=67 max_gap_ms=41 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=72 max_gap_ms=41 gap_count=0
+FEEDBACK t_ms=1543 phase=IDLE count=75 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=77 max_gap_ms=41 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=80 max_gap_ms=60 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=37 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=83 max_gap_ms=60 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=88 max_gap_ms=60 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=97 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=89 max_gap_ms=60 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=37 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=93 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=98 max_gap_ms=100 gap_count=0
+FEEDBACK t_ms=2243 phase=IDLE count=100 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=102 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=107 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=112 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=37 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=115 max_gap_ms=100 gap_count=0
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=118 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=123 max_gap_ms=100 gap_count=0
+> PING
+FEEDBACK t_ms=2823 phase=IDLE count=125 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+LIVE_STATE active=1 ready=0 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=128 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=133 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=138 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=143 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=146 max_gap_ms=100 gap_count=0
+> PING
+FEEDBACK t_ms=3364 phase=IDLE count=150 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=151 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=155 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=158 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=163 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=167 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=172 max_gap_ms=100 gap_count=0
+FEEDBACK t_ms=3943 phase=IDLE count=175 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=176 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=181 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=186 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=191 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=37 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=194 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=198 max_gap_ms=100 gap_count=0
+FEEDBACK t_ms=4523 phase=IDLE count=200 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=203 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=208 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=212 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=217 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=221 max_gap_ms=100 gap_count=0
+FEEDBACK t_ms=5064 phase=IDLE count=225 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=226 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=230 max_gap_ms=100 gap_count=0
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=233 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=236 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=241 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=244 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=249 max_gap_ms=100 gap_count=0
+FEEDBACK t_ms=5703 phase=IDLE count=250 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=253 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=57 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=255 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=258 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=261 max_gap_ms=100 gap_count=0
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=265 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=270 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=274 max_gap_ms=100 gap_count=0
+> PING
+FEEDBACK t_ms=6443 phase=IDLE count=275 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=277 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=281 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=37 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=285 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=289 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=97 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=290 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=293 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=297 max_gap_ms=100 gap_count=0
+FEEDBACK t_ms=7163 phase=IDLE count=300 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=301 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=306 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=310 max_gap_ms=100 gap_count=0
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=315 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=318 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=323 max_gap_ms=100 gap_count=0
+> PING
+FEEDBACK t_ms=7743 phase=IDLE count=325 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=327 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=332 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=336 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=340 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=344 max_gap_ms=100 gap_count=0
+LIVE_STATE active=1 ready=1 known=1 age_ms=37 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=348 max_gap_ms=100 gap_count=0
+> PING
+FEEDBACK t_ms=8344 phase=IDLE count=350 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+LIVE_STATE active=1 ready=1 known=1 age_ms=56 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=350 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=355 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=37 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=359 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=364 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=369 max_gap_ms=100 gap_count=0
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=373 max_gap_ms=100 gap_count=0
+> PING
+FEEDBACK t_ms=8923 phase=IDLE count=375 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=378 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=382 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=385 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=390 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=394 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=399 max_gap_ms=100 gap_count=0
+FEEDBACK t_ms=9503 phase=IDLE count=400 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=404 max_gap_ms=100 gap_count=0
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=409 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=414 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=419 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=424 max_gap_ms=100 gap_count=0
+FEEDBACK t_ms=10003 phase=IDLE count=425 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=429 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=433 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=438 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=442 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=447 max_gap_ms=100 gap_count=0
+FEEDBACK t_ms=10543 phase=IDLE count=450 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=452 max_gap_ms=100 gap_count=0
+LIVE_STATE active=1 ready=1 known=1 age_ms=37 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=456 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=460 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=464 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=469 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=472 max_gap_ms=100 gap_count=0
+> PING
+FEEDBACK t_ms=11183 phase=IDLE count=475 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=475 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=480 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=16 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=485 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=490 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=495 max_gap_ms=100 gap_count=0
+> PING
+FEEDBACK t_ms=11683 phase=IDLE count=500 H_raw=3184 V_raw=1924 H_deg=154.1 V_deg=015.0 data=053701080C700784AA55
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=500 max_gap_ms=100 gap_count=0
+> PING
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=504 max_gap_ms=100 gap_count=0
+LIVE_STATE active=1 ready=1 known=1 age_ms=36 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=508 max_gap_ms=100 gap_count=0
+> PING
+> LIVE OFF
+LIVE_STATE active=1 ready=1 known=1 age_ms=17 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=512 max_gap_ms=100 gap_count=0
+LIVE_END radio=POWER_DOWN
+> POWER 2
+> LIVE ON
+> STATUS
+> PING
+POWER stored; radio remains OFF
+POINTS A_known=0 A_H_raw=0 A_V_raw=0 B_known=0 B_H_raw=0 B_V_raw=0
+LIVE_BEGIN active=1 qualify_ms=3000 heartbeat_ms=750
+LIVE_STATE active=1 ready=0 known=1 age_ms=32 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+STATUS ready=1 phase=IDLE used=0 stable_probe=0 TX_RF=41 CONFIG=7F EN_AA=01 FEATURE=00 DYNPD=00 RETR=00 H_raw=3184 V_raw=1924 transport=HYBRID_FULL_RX RF_REG=40 RF_SETUP=05 AW=03 FIFO=11 IRQ=2E RX_RF=40 OBSERVE_TX=00 CE_GPIO=1
+TX_ADDR_SPI=E122AA0AAA power=2
+RX_ADDR_SPI=9070115505 width=10
+SPEED_STATE known=1 H=1 V=8 age_ms=35
+ANGLES known=1 fresh=1 age_ms=35 H=154.1 V=015.0 H_raw=3184 V_raw=1924 model=LCD_EMPIRICAL_V1
+LIVE_STATE active=1 ready=0 known=1 age_ms=132 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=232 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=332 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=432 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=532 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=632 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=732 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=832 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+LIVE_STATE active=1 ready=0 known=1 age_ms=932 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=1032 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=1132 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=1232 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=1332 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=1432 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=1532 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=1632 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=1732 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+LIVE_STATE active=1 ready=0 known=1 age_ms=1832 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=1932 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=2032 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=2132 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=2232 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=2332 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=2432 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=2532 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=2632 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=2732 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=2832 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=2932 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=3032 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+LIVE_STATE active=1 ready=0 known=1 age_ms=3132 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=3232 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=3332 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=3432 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=3532 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=3632 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=3732 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=3832 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=3932 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+LIVE_STATE active=1 ready=0 known=1 age_ms=4032 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=4132 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=4232 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=4332 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=4432 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=4532 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=4632 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=4732 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=4832 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=4932 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=5032 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=5132 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+LIVE_STATE active=1 ready=0 known=1 age_ms=5232 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=5332 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=5432 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=5532 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=5632 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=5732 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=5832 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=5932 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=6032 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=6132 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=6232 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+LIVE_STATE active=1 ready=0 known=1 age_ms=6332 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=6432 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=6532 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=6632 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=6732 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=6832 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=6932 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=7032 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+LIVE_STATE active=1 ready=0 known=1 age_ms=7132 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=7232 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=7332 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=7432 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=7532 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=7632 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=7732 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=7832 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=7932 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+LIVE_STATE active=1 ready=0 known=1 age_ms=8032 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=8132 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=8232 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=8332 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=8432 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=8532 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=8632 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=8732 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=8832 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=8932 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=9032 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=9132 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+LIVE_STATE active=1 ready=0 known=1 age_ms=9232 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=9332 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=9432 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=9532 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=9632 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=9732 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=9832 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=9932 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=10032 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=10132 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=10232 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+LIVE_STATE active=1 ready=0 known=1 age_ms=10332 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=10432 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=10532 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=10632 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=10732 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=10832 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=10932 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=11032 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+LIVE_STATE active=1 ready=0 known=1 age_ms=11132 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=11232 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=11332 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=11432 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=11532 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=11632 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=11732 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=11832 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+LIVE_STATE active=1 ready=0 known=1 age_ms=11932 H_raw=3184 V_raw=1924 H_speed=1 V_speed=8 phase=IDLE model=LCD_EMPIRICAL_V1 feedback=0 max_gap_ms=0 gap_count=0
+> PING
+> LIVE OFF
+LIVE_END radio=POWER_DOWN
+> POWER 0
+> LIVE OFF

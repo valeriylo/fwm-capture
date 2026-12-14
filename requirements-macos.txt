@@ -1,0 +1,21 @@
+# Minimal pinned macOS runtime and packaging tools. No external HSI wheel.
+-r requirements-dev.txt
+numpy==1.26.4
+opencv-python-headless==4.11.0.86
+pillow==10.4.0
+tifffile==2024.9.20
+toml==0.10.2
+imageio-ffmpeg==0.6.0
+fastapi==0.138.2
+uvicorn[standard]==0.49.0
+pydantic==2.11.9
+python-multipart==0.0.32
+websockets==16.0
+PyGObject==3.56.3
+pycairo==1.29.0
+pyinstaller==6.22.0
+pyinstaller-hooks-contrib==2026.8
+pywebview==6.1
+pyserial==3.4
+# YC Onion BLE slider (CoreBluetooth backend)
+bleak==3.0.2

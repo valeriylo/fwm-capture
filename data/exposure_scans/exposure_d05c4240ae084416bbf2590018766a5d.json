@@ -1,0 +1,221 @@
+{
+  "job_id": "exposure_d05c4240ae084416bbf2590018766a5d",
+  "status": "completed",
+  "phase": "completed",
+  "pass_index": 3,
+  "direction": "right",
+  "speed": 6,
+  "progress_deg": 40.9,
+  "passes": [
+    {
+      "frames": 98,
+      "pixels": 11640832,
+      "minimum": 8,
+      "maximum": 85,
+      "p01": 14,
+      "p99": 17,
+      "bright": 23.0,
+      "bright_fraction": 0.09019607843137255,
+      "near_clipped_fraction": 0.0,
+      "worst_row_near_clipped_fraction": 0.0,
+      "full_scale": 255,
+      "near_clip_threshold": 253,
+      "first_h": 163.3,
+      "last_h": 204.2,
+      "max_step_deg": 2.3000000000000114,
+      "max_frame_gap_s": 0.025253791944123805,
+      "elapsed_s": 2.4252775000641122,
+      "motion_elapsed_s": 2.225144915981218,
+      "pass_index": 1,
+      "direction": "right",
+      "settings": {
+        "exposure_us": 15000.0,
+        "gain_db": 20.0
+      },
+      "coverage_limit_deg": 10.0
+    },
+    {
+      "frames": 7,
+      "pixels": 831488,
+      "minimum": 12,
+      "maximum": 255,
+      "p01": 13,
+      "p99": 33,
+      "bright": 43.0,
+      "bright_fraction": 0.16862745098039217,
+      "near_clipped_fraction": 8.41864224137931e-06,
+      "worst_row_near_clipped_fraction": 0.0009765625,
+      "full_scale": 255,
+      "near_clip_threshold": 253,
+      "first_h": 204.2,
+      "last_h": 163.3,
+      "max_step_deg": 9.699999999999989,
+      "max_frame_gap_s": 0.45061770803295076,
+      "elapsed_s": 2.7032622910337523,
+      "motion_elapsed_s": 2.7032622910337523,
+      "pass_index": 2,
+      "direction": "left",
+      "settings": {
+        "exposure_us": 445028.0,
+        "gain_db": 8.6
+      },
+      "coverage_limit_deg": 10.0
+    },
+    {
+      "frames": 7,
+      "pixels": 831488,
+      "minimum": 6,
+      "maximum": 255,
+      "p01": 10,
+      "p99": 74,
+      "bright": 115.0,
+      "bright_fraction": 0.45098039215686275,
+      "near_clipped_fraction": 1.683728448275862e-05,
+      "worst_row_near_clipped_fraction": 0.0009765625,
+      "full_scale": 255,
+      "near_clip_threshold": 253,
+      "first_h": 163.3,
+      "last_h": 204.2,
+      "max_step_deg": 9.699999999999989,
+      "max_frame_gap_s": 0.4510248750448227,
+      "elapsed_s": 2.7032726670149714,
+      "motion_elapsed_s": 2.7032726670149714,
+      "pass_index": 3,
+      "direction": "right",
+      "settings": {
+        "exposure_us": 445028.0,
+        "gain_db": 20.0
+      },
+      "coverage_limit_deg": 10.0
+    }
+  ],
+  "error": null,
+  "request": {
+    "scan": {
+      "direction": "right",
+      "speed": 3,
+      "angle_deg": 40.0,
+      "center_h": 183.8
+    },
+    "mode": "2048x1536@60",
+    "pixel_format": "mono8",
+    "binning": {
+      "horizontal": 2,
+      "vertical": 2
+    },
+    "roi": null,
+    "exposure_us": 15000.0,
+    "gain_db": 20.0,
+    "gain_min_db": 0.0,
+    "gain_max_db": 20.0,
+    "y_start": 522,
+    "y_end": 638,
+    "max_exposure_us": 500000.0
+  },
+  "original": {
+    "exposure_us": 15000.0,
+    "gain_db": 20.0
+  },
+  "recommended": {
+    "exposure_us": 445028.0,
+    "gain_db": 20.0
+  },
+  "verified": false,
+  "left_h": 163.8,
+  "right_h": 203.8,
+  "camera_serial": "02524135",
+  "report_path": "/Users/mac/Desktop/CSBS/data/exposure_scans/exposure_d05c4240ae084416bbf2590018766a5d.json",
+  "restored": false,
+  "head_actions": [
+    {
+      "kind": "scan_left",
+      "value": 357,
+      "result": {
+        "reason": "0",
+        "stop_confirmed": "1",
+        "head_off_confirmed": "0",
+        "reached": "1",
+        "requested_tenths": "357",
+        "travel_tenths": "362",
+        "start_H_raw": "4123",
+        "H_raw": "3374",
+        "V_raw": "2689",
+        "elapsed_ms": "2152",
+        "startup_retries": "1",
+        "failed_start": {
+          "reason": "4",
+          "stop_confirmed": "1",
+          "head_off_confirmed": "0",
+          "reached": "0",
+          "requested_tenths": "357",
+          "travel_tenths": "0",
+          "start_H_raw": "4123",
+          "H_raw": "4123",
+          "V_raw": "2689",
+          "elapsed_ms": "3272"
+        }
+      },
+      "error": null
+    },
+    {
+      "kind": "scan_right",
+      "value": 405,
+      "result": {
+        "reason": "0",
+        "stop_confirmed": "1",
+        "head_off_confirmed": "0",
+        "reached": "1",
+        "requested_tenths": "405",
+        "travel_tenths": "409",
+        "start_H_raw": "3374",
+        "H_raw": "4220",
+        "V_raw": "2689",
+        "elapsed_ms": "2393"
+      },
+      "error": null
+    },
+    {
+      "kind": "scan_left",
+      "value": 404,
+      "result": {
+        "reason": "0",
+        "stop_confirmed": "1",
+        "head_off_confirmed": "0",
+        "reached": "1",
+        "requested_tenths": "404",
+        "travel_tenths": "409",
+        "start_H_raw": "4220",
+        "H_raw": "3375",
+        "V_raw": "2689",
+        "elapsed_ms": "2413"
+      },
+      "error": null
+    },
+    {
+      "kind": "scan_right",
+      "value": 405,
+      "result": {
+        "reason": "0",
+        "stop_confirmed": "1",
+        "head_off_confirmed": "0",
+        "reached": "1",
+        "requested_tenths": "405",
+        "travel_tenths": "409",
+        "start_H_raw": "3375",
+        "H_raw": "4220",
+        "V_raw": "2689",
+        "elapsed_ms": "2392"
+      },
+      "error": null
+    }
+  ],
+  "target_fraction": 0.85,
+  "warnings": [
+    "Проверка яркости на H6 не подтверждает отсутствие смаза на рабочей скорости.",
+    "Стартовая команда Zyfon была повторена после подтверждённой остановки: головка не начинала движение.",
+    "Целевая яркость 85% не достигнута в заданном диапазоне Gain и пределах экспозиции/покрытия H6. Применена проверенная пара третьего прохода. Увеличьте освещение, измените пределы или повторите подбор.",
+    "Экспозиция длиннее периода выбранной частоты кадров: фактический FPS будет ниже. Проверьте смаз на рабочей скорости."
+  ],
+  "exposure_cap_us": 445028.98319624364,
+  "coverage_exposure_cap_us": 445028.98319624364
+}

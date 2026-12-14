@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class Roi(BaseModel):
@@ -18,14 +18,17 @@ class Binning(BaseModel):
 
 
 class BuildParams(BaseModel):
-    source_path: str
+    source_path: str = Field(description="RAW recording, MKV/AVI/MP4 video, or image directory")
     metadata_path: str | None = Field(
         None,
-        description="Path to build_params JSON (hs.load_build_metadata); auto-detected from source stem if omitted",
+        description=(
+            "Path to build_params JSON (local push-broom builder); auto-detected from source stem if omitted. "
+            "RAW recordings also require .raw.json and .raw.frames. Zyfon MKV/AVI requires .mkv.frames/.avi.frames."
+        ),
     )
     data_source: str | None = Field(
         None,
-        description="video | images; auto-detected from source path if omitted",
+        description="raw | video | images; auto-detected from source path if omitted",
     )
     calibration_profile: str = "default"
     output_name: str | None = None
@@ -37,10 +40,13 @@ class BuildParams(BaseModel):
     dark_current_path: str | None = Field(
         None,
         description=(
-            "Optional recording (AVI or PNG frames folder) made with the lens cap on, "
-            "at the scan's exposure, gain, ROI and binning. Its frames are averaged "
-            "and subtracted from every line of the built cube."
+            "Optional RAW or MKV/AVI/MP4 recording made with the shutter closed. Its frames use the scan's "
+            "ROI and spectral grid, are averaged and subtracted from every line of the built cube. "
+            "Keep the dark recording's own capture/build sidecars; signal depth and geometry must match."
         ),
+    )
+    dark_current_profile: str | None = Field(
+        None, description="Saved native dark-current profile ID; exclusive with dark_current_path",
     )
     white_from_scene: bool = Field(
         False,
@@ -91,6 +97,12 @@ class BuildParams(BaseModel):
         ge=1,
         description="Build-time ROI: last row (Y, exclusive) of the captured frame.",
     )
+
+    @model_validator(mode="after")
+    def _exclusive_dark_current(self):
+        if self.dark_current_path is not None and self.dark_current_profile is not None:
+            raise ValueError("Выберите либо запись тёмного тока, либо сохранённый профиль")
+        return self
 
 
 class SpectralLaserCalibrationRequest(BaseModel):

@@ -1,0 +1,3 @@
+YT2000 live control v4.6; continuous qualified session; explicit LIVE ON; boot POWER_DOWN
+CAPS live=1 version=4.6 heartbeat_ms=750
+STATUS ready=1 phase=IDLE used=0 stable_probe=0 TX_RF=41 CONFIG=7C EN_AA=00 FEATURE=00 DYNPD=00 RETR=5F H_raw=0 V_raw=0 transport=NATIVE RF_REG=76 RF_SETUP=01 AW=03 FIFO=11 IRQ=0E RX_RF=40 OBSERVE_TX=00 CE_GPIO=0

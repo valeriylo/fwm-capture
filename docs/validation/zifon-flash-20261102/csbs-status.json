@@ -1,0 +1,35 @@
+{
+  "connected": true,
+  "port": "/dev/cu.usbserial-210",
+  "phase": "polling",
+  "operation": null,
+  "h": 79.7,
+  "v": 26.1,
+  "h_raw": 1648,
+  "v_raw": 3343,
+  "h_speed": 1,
+  "v_speed": 8,
+  "stable_probe": true,
+  "max_gap_ms": null,
+  "may_be_moving": false,
+  "fault": false,
+  "error": null,
+  "last_result": null,
+  "last_operation": null,
+  "control_mode": "live",
+  "command_queue_ms": null,
+  "firmware_version": "4.7-dev",
+  "capabilities": {
+    "vertical": true,
+    "points": true,
+    "experimental": true
+  },
+  "points": {
+    "A": null,
+    "B": null
+  },
+  "age_ms": 80,
+  "fresh": true,
+  "head_connected": true,
+  "can_control": true
+}

@@ -434,9 +434,22 @@ class AutoSetupRunner:
         camera = request.camera_settings
         metering = MeteringWindow()
         if request.meter_spectrum_only:
-            profile_dir = (
-                self._calibration_dir / camera.calibration_profile if self._calibration_dir else None
-            )
+            from services.calibration.device_import import resolve_profile_id
+
+            profile_dir = None
+            if self._calibration_dir:
+                try:
+                    serial = (await self._capture.get_status()).serial
+                except Exception:
+                    serial = None
+                try:
+                    profile_dir = self._calibration_dir / resolve_profile_id(
+                        self._calibration_dir, camera.calibration_profile,
+                        camera.binning.horizontal, camera.binning.vertical,
+                        camera_serial=serial,
+                    )
+                except ValueError:
+                    profile_dir = None  # no profile for this binning: meter the whole frame
             metering = spectral_metering_window(
                 profile_dir, camera.roi, camera.binning, camera.frame_orientation
             )

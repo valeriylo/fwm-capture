@@ -4,6 +4,7 @@ import asyncio
 from pathlib import Path
 import uuid
 
+from shared.hardware_memory import HardwareMemory
 from shared.contracts.capture import ICaptureService
 from shared.contracts.stage import IStageController
 from shared.schemas.acquisition import (
@@ -43,9 +44,11 @@ class AcquisitionService:
         profile_store: StageProfileStore | None = None,
         auto_setup_runner: AutoSetupRunner | None = None,
         calibration_dir: Path | None = None,
+        memory: HardwareMemory | None = None,
     ) -> None:
         self._capture = capture
         self._stage = stage
+        self._memory = memory
         self._orchestrator = orchestrator or ScanOrchestrator(capture, stage)
         self._profiles = profile_store or StageProfileStore(None)
         self._auto_setup_runner = auto_setup_runner or AutoSetupRunner(
@@ -186,9 +189,24 @@ class AcquisitionService:
 
     # ------------------------------------------------------------ auto setup
 
-    async def get_stage_profile(self) -> StageProfile:
+    async def _stage_device_id(self) -> str | None:
+        """The slider whose stage profile applies, even before it reconnects.
+
+        The square-pixel calibration is measured from a recording and does not
+        need the slider. After a server restart the slider is not connected
+        yet, so fall back to the last slider remembered in hardware memory
+        instead of reading and writing an ``unknown`` profile.
+        """
+
         status = await self._stage.get_status(refresh=False)
-        return self._profiles.load(status.device_id)
+        if status.device_id:
+            return status.device_id
+        if self._memory is not None:
+            return self._memory.last_slider().get("device_id")
+        return None
+
+    async def get_stage_profile(self) -> StageProfile:
+        return self._profiles.load(await self._stage_device_id())
 
     async def calibrate_pixel_aspect(self, request: PixelAspectRequest) -> dict:
         """Square-pixel step from a scan of a flat object of known size."""
@@ -210,8 +228,7 @@ class AcquisitionService:
         )
         payload = result.to_dict()
         if request.save:
-            status = await self._stage.get_status(refresh=False)
-            profile = self._profiles.load(status.device_id).model_copy(
+            profile = self._profiles.load(await self._stage_device_id()).model_copy(
                 update={
                     "units_per_line": result.square_units_per_line_1x,
                     "mm_per_pixel": result.mm_per_pixel_1x,

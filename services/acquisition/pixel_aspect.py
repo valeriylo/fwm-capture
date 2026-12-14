@@ -196,10 +196,9 @@ def _ratio_image(image: np.ndarray, black_level: float) -> np.ndarray:
 
 
 def _object_mask(ratio: np.ndarray) -> np.ndarray:
-    from scipy import ndimage
+    from shared.morphology import binary_fill_holes, binary_opening_square
 
-    mask = ndimage.binary_opening(ratio < DARK_FRACTION, structure=np.ones((3, 3)))
-    return ndimage.binary_fill_holes(mask)
+    return binary_fill_holes(binary_opening_square(ratio < DARK_FRACTION, 3))
 
 
 def _edge_extent(ratio: np.ndarray, blob: np.ndarray, background: np.ndarray, axis: int) -> float | None:
@@ -255,18 +254,17 @@ def measure_object(
     """Find a flat object of known size on the white panel and solve the line stretch."""
 
     import cv2
-    from scipy import ndimage
 
-    from scipy.ndimage import binary_dilation
+    from shared.morphology import binary_dilation, label_regions
 
     long_mm, short_mm = max(size_mm), min(size_mm)
     ratio = _ratio_image(image, black_level)
     mask = _object_mask(ratio)
     background = ~binary_dilation(ratio < 0.9, iterations=30)
-    labels, _ = ndimage.label(mask)
+    labels, regions = label_regions(mask)
     lines, columns = mask.shape
     best = None
-    for index, region in enumerate(ndimage.find_objects(labels), start=1):
+    for index, region in enumerate(regions, start=1):
         if region is None:
             continue
         if region[0].start == 0 or region[1].start == 0 or region[0].stop >= lines or region[1].stop >= columns:

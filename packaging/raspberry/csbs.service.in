@@ -1,0 +1,25 @@
+[Unit]
+Description=CSBS camera and Zifon web control
+After=network.target
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=@USER@
+SupplementaryGroups=dialout video
+WorkingDirectory=@PROJECT_DIR@
+Environment=PYTHONUNBUFFERED=1
+Environment=HSI_DATA_DIR=@PROJECT_DIR@/data
+Environment=IMAGEIO_FFMPEG_EXE=/usr/bin/ffmpeg
+EnvironmentFile=-/etc/default/csbs
+# One process owns both the camera and serial port. Never add --workers > 1.
+ExecStart=@PROJECT_DIR@/.venv-pi/bin/python -m uvicorn services.web_api.main:app --host 0.0.0.0 --port 8000 --workers 1
+Restart=on-failure
+RestartSec=5
+# Allow recording finalization during a normal system shutdown.
+TimeoutStopSec=300
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

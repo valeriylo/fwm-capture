@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import ctypes
+import gc
+import math
 import queue
 import sys
 import time
@@ -25,6 +27,7 @@ from .modes import CaptureMode, static_preset_modes
 from .raw_writer import RawCaptureMetadata, utc_now_iso, write_raw_capture
 from .binning import SensorBinning
 from .roi import SensorRoi
+from .recording_diagnostics import RecordDiagnostics
 
 SUPPORTED_PLATFORMS = ("win32", "linux", "linux2")
 BACKEND_REVISION = "2025-06-23-raw-path"
@@ -137,18 +140,15 @@ def _fps_limits_from_spec() -> dict:
 
 
 def _set_frame_rate(prop_map, ic4, fps: float) -> None:
-    # The valid range depends on ROI/binning; clamp instead of letting an
-    # out-of-range request be rejected silently (which kept the old rate).
-    value = float(fps)
+    target = float(fps)
     try:
-        prop = prop_map.find_float(ic4.PropId.ACQUISITION_FRAME_RATE)
-        value = min(max(value, float(prop.minimum)), float(prop.maximum))
+        prop = prop_map.find_float("AcquisitionFrameRate")
+        minimum, maximum = float(prop.minimum), float(prop.maximum)
+        if math.isfinite(minimum) and math.isfinite(maximum) and 0 < minimum <= maximum:
+            target = max(minimum, min(maximum, target))
     except Exception:
-        pass
-    try:
-        prop_map.try_set_value(ic4.PropId.ACQUISITION_FRAME_RATE, value)
-    except Exception:
-        pass
+        pass  # Older SDKs may not expose bounds; native collection verifies readback.
+    prop_map.set_value(ic4.PropId.ACQUISITION_FRAME_RATE, target)
 
 
 def list_connected_devices(ic4) -> list[ConnectedDeviceInfo]:
@@ -413,10 +413,10 @@ def apply_capture_settings(
         height=out_height,
     )
 
-    _set_frame_rate(prop_map, ic4, mode.fps)
-
     prop_map.set_value(ic4.PropId.EXPOSURE_AUTO, "Off")
     prop_map.set_value(ic4.PropId.EXPOSURE_TIME, float(exposure_us))
+    # Shortening a previous long exposure restores the allowed FPS range.
+    _set_frame_rate(prop_map, ic4, mode.fps)
 
     if gain_db is not None:
         try:
@@ -450,12 +450,46 @@ def max_resolution_mode(prop_map) -> CaptureMode:
     return _max_resolution_mode(prop_map)
 
 
+_SCAN_QUEUE_MEMORY_BYTES = 128 * 1024 * 1024
+_SCAN_QUEUE_MAX_FRAMES = 32
+
+
 @dataclass
 class _QueuedFrame:
-    data: bytes
-    width: int
-    height: int
-    pitch: int
+    image: object
+    frame_number: int | None
+    timestamp_ns: int | None
+    captured_at_ns: int
+
+
+def _read_acquisition_frame_rate(prop_map, ic4) -> float | None:
+    try:
+        value = float(prop_map.get_value_float(ic4.PropId.ACQUISITION_FRAME_RATE))
+        return value if math.isfinite(value) and value > 0 else None
+    except Exception:
+        return None
+
+
+def _stream_statistics(grabber) -> tuple[dict, dict]:
+    names = (
+        "device_delivered", "device_transmission_error", "device_transform_underrun",
+        "device_underrun", "transform_delivered", "transform_underrun",
+        "sink_delivered", "sink_underrun", "sink_ignored",
+    )
+    try:
+        stats = grabber.stream_statistics
+        native = {name: int(getattr(stats, name)) for name in names}
+    except Exception:
+        native = {name: None for name in names}
+    underruns = [native[name] for name in (
+        "device_transform_underrun", "device_underrun", "transform_underrun", "sink_underrun",
+    )]
+    return native, {
+        "delivered": native["device_delivered"],
+        "transmission_errors": native["device_transmission_error"],
+        "underruns": sum(underruns) if all(value is not None for value in underruns) else None,
+        "ignored": native["sink_ignored"],
+    }
 
 
 def _run_scan_capture(
@@ -471,6 +505,8 @@ def _run_scan_capture(
     camera_lock=None,
     on_stage: Callable[[str], None] | None = None,
     on_frame_captured: Callable[[float, int | None], None] | None = None,
+    on_diagnostics: Callable[[dict], None] | None = None,
+    camera_serial: str | None = None,
 ) -> tuple[VideoCaptureResult, Path]:
     def with_camera_lock(func):
         if camera_lock is None:
@@ -478,117 +514,364 @@ def _run_scan_capture(
         with camera_lock:
             return func()
 
+    observed_settings = {}
     active_mode = with_camera_lock(lambda: mode or max_resolution_mode(prop_map))
-    frame_queue: queue.Queue[_QueuedFrame | None] = queue.Queue(maxsize=32)
-    sink = ic4.SnapSink()
-
-    def configure_stream() -> SensorRoi:
-        applied_roi = apply_capture_settings(
-            ic4,
-            prop_map,
-            active_mode,
-            settings.exposure_us,
-            settings.pixel_format,
-            roi=settings.roi,
-            gain_db=settings.gain_db,
-            binning=settings.binning,
-        )
-        grabber.stream_setup(sink, setup_option=ic4.StreamSetupOption.ACQUISITION_START)
-        return applied_roi
-
-    applied_roi = with_camera_lock(configure_stream)
-    snap_timeout_ms = _snap_timeout_ms(active_mode.fps, settings.exposure_us)
-
-    writer = create_scan_video_writer(
-        Path(output_path),
-        width=applied_roi.width,
-        height=applied_roi.height,
-        fps=active_mode.fps,
-        pixel_format=settings.pixel_format,
+    recording_format = getattr(settings, "recording_format", "avi")
+    if recording_format not in {"raw", "avi", "mkv"}:
+        raise ValueError("recording_format must be 'raw', 'avi', or 'mkv'")
+    bits = 16 if settings.pixel_format.strip().lower() in {"mono16", "16"} else 8
+    diagnostics = RecordDiagnostics(
+        backend="ic4", acquisition="queue_sink", requested_fps=active_mode.fps,
+        actual_fps=None, recording_format=recording_format, queue_capacity=0,
+        native_pool_size=0, frame_bytes=0,
     )
-
-    started_at = time.monotonic()
+    frame_queue: queue.Queue[_QueuedFrame] = queue.Queue(maxsize=1)
+    producer_done = Event()
+    failure_lock = Lock()
+    handoff_lock = Lock()
+    accepting_images = True
+    errors: list[BaseException] = []
+    writer = None
+    writer_thread = None
+    writer_started = False
+    sink = None
+    setup_attempted = False
+    stream_connected = False
     frame_count = 0
-    writer_error: list[BaseException] = []
+    accepted_frames = 0
+    discarded_after_limit = 0
+    native_pool_size = 0
+    actual_frame_bytes = 0
+
+    def failed() -> bool:
+        with failure_lock:
+            return bool(errors)
+
+    def fail(exc: BaseException) -> None:
+        with failure_lock:
+            if not errors:
+                errors.append(exc)
+        stop_event.set()
+
+    def warn(message: str) -> None:
+        warnings = diagnostics.snapshot()["warnings"]
+        if message not in warnings:
+            diagnostics.update(warnings=[*warnings, message])
+
+    def notify(snapshot: dict | None = None) -> None:
+        if on_diagnostics is not None:
+            try:
+                on_diagnostics(snapshot or diagnostics.snapshot())
+            except BaseException as exc:
+                diagnostics.update(diagnostics_callback_error=str(exc))
+
+    class Listener(ic4.QueueSinkListener):
+        def sink_connected(self, connected_sink, image_type, min_buffers_required):
+            nonlocal native_pool_size, stream_connected
+            try:
+                # ImageType has no pitch. Account for common row alignment, then
+                # verify the actual allocated size on the first delivered buffer.
+                row_bytes = ((int(image_type.width) * (bits // 8) + 63) // 64) * 64
+                frame_bytes = row_bytes * int(image_type.height)
+                minimum = max(1, int(min_buffers_required))
+                capacity = min(_SCAN_QUEUE_MAX_FRAMES,
+                               _SCAN_QUEUE_MEMORY_BYTES // max(1, frame_bytes) - minimum - 1)
+                if capacity < 1:
+                    raise RuntimeError(
+                        "IC4 recording geometry needs more than the 128 MiB buffer budget; "
+                        "reduce camera ROI or increase binning"
+                    )
+                frame_queue.maxsize = capacity
+                native_pool_size = minimum + capacity + 1
+                connected_sink.alloc_and_queue_buffers(native_pool_size)
+                diagnostics.update(queue_capacity=capacity, native_pool_size=native_pool_size,
+                                   frame_bytes=frame_bytes, native_min_buffers=minimum,
+                                   queue_memory_limit_bytes=_SCAN_QUEUE_MEMORY_BYTES)
+                stream_connected = True
+                return True
+            except BaseException as exc:
+                fail(exc)
+                return False
+
+        def sink_disconnected(self, disconnected_sink):
+            nonlocal stream_connected
+            stream_connected = False
+
+        def frames_queued(self, connected_sink):
+            nonlocal accepted_frames, discarded_after_limit, actual_frame_bytes
+            # Never acquire the camera lock, wait for queue space, or do IO here.
+            # Ownership moves to the worker only after a successful put_nowait.
+            while True:
+                image = None
+                transferred = False
+                try:
+                    if connected_sink.queue_sizes().output_queue_length == 0:
+                        return
+                    # This is the only output consumer, with no drop-oldest
+                    # policy. Unlike try_pop, pop preserves real SDK errors.
+                    image = connected_sink.pop_output_buffer()
+                    if failed():
+                        continue
+                    size = int(image.buffer_size)
+                    if size > actual_frame_bytes:
+                        actual_frame_bytes = size
+                        diagnostics.update(frame_bytes=size,
+                                           native_pool_bytes=size * native_pool_size)
+                    if size * native_pool_size > _SCAN_QUEUE_MEMORY_BYTES:
+                        raise RuntimeError("IC4 buffer pitch exceeds the 128 MiB recording buffer budget")
+                    captured_at = time.monotonic_ns()
+                    try:
+                        metadata = image.meta_data
+                        number = int(metadata.device_frame_number)
+                        timestamp = int(metadata.device_timestamp_ns)
+                    except Exception:
+                        number = timestamp = None
+                    diagnostics.delivered(frame_number=number, timestamp_ns=timestamp,
+                                          captured_at_ns=captured_at)
+                    if on_frame_captured is not None:
+                        # Host arrival time + frame id: maps slider motion onto frames.
+                        # Cheap (list append), so safe inside the SDK callback.
+                        on_frame_captured(time.time(), number)
+                    if settings.max_frames is not None and accepted_frames >= settings.max_frames:
+                        discarded_after_limit += 1
+                        diagnostics.update(discarded_after_frame_limit=discarded_after_limit)
+                        continue
+                    with handoff_lock:
+                        if not accepting_images:
+                            diagnostics.dropped(reason="aborted_recording")
+                            continue
+                        try:
+                            frame_queue.put_nowait(_QueuedFrame(image, number, timestamp, captured_at))
+                        except queue.Full:
+                            diagnostics.dropped(reason="io_queue_full")
+                            raise RuntimeError("IC4 recording IO queue overflow: recording is incomplete")
+                        transferred = True
+                        accepted_frames += 1
+                    diagnostics.queued(frame_queue.qsize())
+                    if settings.max_frames is not None and accepted_frames >= settings.max_frames:
+                        stop_event.set()
+                except BaseException as exc:
+                    fail(exc)
+                    return
+                finally:
+                    if image is not None and not transferred:
+                        try:
+                            image.release()
+                        except BaseException as exc:
+                            fail(exc)
 
     def writer_worker() -> None:
         nonlocal frame_count
-        try:
-            while True:
-                payload = frame_queue.get()
-                try:
-                    if payload is None:
-                        return
+        while not producer_done.is_set() or not frame_queue.empty():
+            try:
+                payload = frame_queue.get(timeout=0.05)
+            except queue.Empty:
+                continue
+            view = None
+            frame_written = False
+            try:
+                diagnostics.queued(frame_queue.qsize())
+                if failed():
+                    diagnostics.dropped(reason="aborted_recording")
+                    continue
+                image = payload.image
+                image_type = image.image_type
+                # A synchronous writer consumes this view before release; no
+                # second full-frame bytes allocation is retained in the queue.
+                array_type = ctypes.c_ubyte * int(image.buffer_size)
+                view = memoryview(ctypes.cast(image.pointer, ctypes.POINTER(array_type)).contents).cast("B")
+                started = time.monotonic()
+                if recording_format in {"raw", "mkv"} or settings.keep_frame_timestamps:
                     writer.write_frame_raw(
-                        payload.data,
-                        payload.width,
-                        payload.height,
-                        payload.pitch,
+                        view, image_type.width, image_type.height, image.pitch,
+                        frame_number=payload.frame_number, timestamp_ns=payload.timestamp_ns,
+                        captured_at_ns=payload.captured_at_ns,
                     )
-                    frame_count += 1
-                    if on_frame:
-                        on_frame(frame_count)
-                finally:
-                    frame_queue.task_done()
-        except BaseException as exc:
-            writer_error.append(exc)
+                else:
+                    writer.write_frame_raw(view, image_type.width, image_type.height, image.pitch)
+                frame_written = True
+                diagnostics.written(time.monotonic() - started)
+                diagnostics.update(actual_format="png" if getattr(writer, "_png_dir", None) is not None
+                                   else recording_format)
+                frame_count += 1
+                if on_frame:
+                    on_frame(frame_count)
+            except BaseException as exc:
+                if not frame_written:
+                    diagnostics.dropped(reason="writer_failed")
+                fail(exc)
+            finally:
+                if view is not None:
+                    view.release()
+                try:
+                    payload.image.release()
+                except BaseException as exc:
+                    fail(exc)
+                frame_queue.task_done()
 
-    writer_thread = Thread(target=writer_worker, name="video-writer", daemon=True)
-    writer_thread.start()
+    def sample_diagnostics(check_device=False) -> None:
+        native, standard = with_camera_lock(lambda: _stream_statistics(grabber))
+        diagnostics.update(stream_statistics=standard, native_stream_statistics=native)
+        if any(standard[name] for name in ("transmission_errors", "underruns", "ignored")):
+            warn("IC4 сообщает ошибки передачи или пропуски; проверьте счётчики и номера кадров.")
+        snapshot = diagnostics.snapshot()
+        if snapshot["frame_number_gaps"]:
+            warn("В последовательности номеров кадров камеры обнаружены пропуски.")
+        if stream_connected and sink is not None:
+            try:
+                sizes = sink.queue_sizes()
+                diagnostics.update(native_free_queue=sizes.free_queue_length,
+                                   native_output_queue=sizes.output_queue_length)
+            except Exception:
+                diagnostics.update(native_free_queue=None, native_output_queue=None)
+        if check_device and not with_camera_lock(lambda: grabber.is_device_valid):
+            raise RuntimeError("IC4 camera disconnected during recording")
+        notify()
 
     try:
+        def configure() -> SensorRoi:
+            applied = apply_capture_settings(
+                ic4, prop_map, active_mode, settings.exposure_us, settings.pixel_format,
+                roi=settings.roi, gain_db=settings.gain_db, binning=settings.binning,
+            )
+            for feature, key in (("ExposureTime", "exposure_us"), ("Gain", "gain_db")):
+                try:
+                    value = float(prop_map.get_value_float(feature))
+                    if math.isfinite(value) and (value > 0 if key == "exposure_us" else value >= 0):
+                        observed_settings[key] = value
+                except Exception:
+                    pass
+            from services.calibration.geometry import validate_capture_geometry
+
+            validate_capture_geometry(calibration_dir, applied, settings.binning)
+            return applied
+
+        applied_roi = with_camera_lock(configure)
+        actual_fps = with_camera_lock(lambda: _read_acquisition_frame_rate(prop_map, ic4))
+        diagnostics.update(actual_fps=actual_fps, actual_format=None)
+        if actual_fps is None:
+            warn("Не удалось вычитать AcquisitionFrameRate; частота измеряется по доставке кадров.")
+        fps = actual_fps if actual_fps is not None else active_mode.fps
+        if recording_format == "raw":
+            from .raw_stream import RawStreamWriter
+
+            writer = RawStreamWriter(Path(output_path).with_suffix(".raw"), applied_roi.width,
+                                     applied_roi.height, bits, fps, settings.exposure_us)
+            diagnostics.update(actual_format="raw")
+        elif recording_format == "mkv":
+            from .mkv import MkvWriter
+
+            writer = MkvWriter(Path(output_path), applied_roi.width, applied_roi.height, bits, fps,
+                               settings.exposure_us, keep_frame_metadata=settings.keep_frame_timestamps)
+        else:
+            writer = create_scan_video_writer(Path(output_path), applied_roi.width,
+                                              applied_roi.height, fps, pixel_format=settings.pixel_format)
+            if settings.keep_frame_timestamps:
+                from .avi import TimestampedAviWriter
+
+                writer = TimestampedAviWriter(writer, Path(output_path))
+        # max_output_buffers=0 avoids the SDK's implicit drop-oldest policy.
+        # The explicitly allocated pool still bounds all retained image memory.
+        sink = ic4.QueueSink(Listener(), accepted_pixel_formats=[resolve_pixel_format(ic4, settings.pixel_format)],
+                             max_output_buffers=0)
+        setup_attempted = True
+        with_camera_lock(lambda: grabber.stream_setup(
+            sink, setup_option=ic4.StreamSetupOption.DEFER_ACQUISITION_START,
+        ))
+        if failed():
+            raise errors[0]
+        writer_thread = Thread(target=writer_worker, name="ic4-recording-writer", daemon=False)
+        writer_thread.start()
+        writer_started = True
+        diagnostics.start_capture()
+        started_at = time.monotonic()
+        with_camera_lock(grabber.acquisition_start)
+        next_diagnostics = 0.0
         while not stop_event.is_set():
-            if writer_error:
-                raise writer_error[0]
-            if settings.max_duration_s is not None and (time.monotonic() - started_at) >= settings.max_duration_s:
+            now = time.monotonic()
+            if settings.max_duration_s is not None and now - started_at >= settings.max_duration_s:
                 stop_event.set()
                 break
-            if settings.max_frames is not None and frame_count >= settings.max_frames:
-                stop_event.set()
-                break
-
-            try:
-                image = with_camera_lock(lambda: sink.snap_single(snap_timeout_ms))
-            except Exception as exc:
-                if stop_event.is_set():
-                    break
-                if _is_snap_timeout(exc):
-                    continue
-                raise
-
-            try:
-                if on_frame_captured is not None:
-                    frame_number = None
-                    try:
-                        frame_number = int(image.meta_data.device_frame_number)
-                    except Exception:
-                        pass
-                    on_frame_captured(time.time(), frame_number)
-                frame_queue.put(
-                    _QueuedFrame(
-                        data=image_buffer_to_bytes(image),
-                        width=image.image_type.width,
-                        height=image.image_type.height,
-                        pitch=image.pitch,
-                    ),
-                    timeout=5.0,
-                )
-            finally:
-                image.release()
+            if now >= next_diagnostics:
+                sample_diagnostics(check_device=True)
+                next_diagnostics = now + 0.25
+            stop_event.wait(0.01)
+    except BaseException as exc:
+        fail(exc)
     finally:
         stop_event.set()
-        try:
-            with_camera_lock(lambda: grabber.stream_stop())
-        except Exception:
-            pass
-        frame_queue.put(None)
-        writer_thread.join(timeout=120)
-        if writer_error:
-            raise writer_error[0]
+        stop_confirmed = not setup_attempted
+        if setup_attempted:
+            try:
+                with_camera_lock(grabber.stream_stop)
+                stop_confirmed = True
+            except BaseException as exc:
+                fail(exc)
+                # Stop failures must not leave a native callback producer alive.
+                try:
+                    with_camera_lock(grabber.device_close)
+                    stop_confirmed = True
+                except BaseException as close_exc:
+                    diagnostics.update(stream_cleanup_error=str(close_exc))
+        # Even if a broken driver refuses stop AND close, no callback can hand
+        # off a lease after the consumer exits. The SDK keeps its attached sink
+        # alive; do not collect its pool until a stop has been confirmed.
+        with handoff_lock:
+            accepting_images = False
+        diagnostics.update(native_cleanup_pending=not stop_confirmed)
+        if not stop_confirmed:
+            warn("Не удалось остановить IC4; отключите и повторно подключите камеру перед записью.")
+        diagnostics.end_capture()
+        if writer_started and on_stage is not None:
+            try:
+                on_stage("processing")
+            except BaseException as exc:
+                fail(exc)
+        notify()
+        drain_started = time.monotonic()
+        producer_done.set()
+        if writer_started:
+            writer_thread.join()
+        diagnostics.queued(0)
+        diagnostics.update(drain_elapsed_s=time.monotonic() - drain_started)
+        if setup_attempted:
+            sample_diagnostics()
+        if stop_confirmed and sink is not None:
+            sink = None
+            # IC4 1.5.3 stores ctypes callbacks closing over QueueSink itself.
+            # Collect this stopped cycle once, so old native pools do not wait
+            # for the GC threshold during a sequence of large recordings.
+            gc.collect()
 
-    if on_stage:
-        on_stage("processing")
-    video_result = writer.close()
+    if failed():
+        if writer is not None:
+            try:
+                if recording_format in {"raw", "mkv"}:
+                    writer.abort()
+                else:
+                    writer.close()
+            except Exception as exc:
+                diagnostics.update(writer_cleanup_error=str(exc))
+        diagnostics.update(error=str(errors[0]))
+        diagnostics.finished()
+        notify()
+        raise errors[0]
+
+    close_started = time.monotonic()
+    try:
+        video_result = writer.close()
+    except BaseException as exc:
+        if recording_format in {"raw", "mkv"}:
+            writer.abort()
+        diagnostics.update(close_elapsed_s=time.monotonic() - close_started, error=str(exc))
+        diagnostics.finished()
+        notify()
+        raise
+    diagnostics.update(close_elapsed_s=time.monotonic() - close_started,
+                       actual_codec=video_result.codec_fourcc,
+                       actual_pixel_layout=video_result.pixel_layout)
+    diagnostics.finished()
+    video_result.diagnostics = diagnostics.snapshot()
     video_result, meta_path = finalize_scan_capture_output(
         video_result,
         avi_path=Path(output_path),
@@ -596,8 +879,10 @@ def _run_scan_capture(
         active_mode=active_mode,
         calibration_dir=calibration_dir,
         applied_roi=applied_roi,
+        camera_serial=camera_serial,
+        observed_settings=observed_settings,
     )
-
+    notify(video_result.diagnostics)
     return video_result, meta_path
 
 
@@ -814,6 +1099,7 @@ class Ic4Session:
         camera_lock=None,
         on_stage: Callable[[str], None] | None = None,
         on_frame_captured: Callable[[float, int | None], None] | None = None,
+        on_diagnostics: Callable[[dict], None] | None = None,
     ) -> tuple[VideoCaptureResult, Path]:
         stop = stop_event or Event()
         return _run_scan_capture(
@@ -829,6 +1115,8 @@ class Ic4Session:
             camera_lock=camera_lock,
             on_stage=on_stage,
             on_frame_captured=on_frame_captured,
+            on_diagnostics=on_diagnostics,
+            camera_serial=getattr(self.connected, "serial", None),
         )
 
     def measure_light(

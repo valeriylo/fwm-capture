@@ -27,6 +27,8 @@ class CaptureBuildMetadata:
     # Spectral calibration + capture geometry the bands were derived from; lets
     # the build service relabel bands when the build ROI is overridden.
     spectral_geometry: dict[str, Any] | None = None
+    spectral_sampling_rows: list[float] | None = None
+    focus_distance: float | None = None
 
     def to_build_params_dict(self, *, capture_settings: dict | None = None) -> dict[str, Any]:
         roi_dict = self.roi.to_fw_monitor_roi() if self.roi else None
@@ -34,7 +36,7 @@ class CaptureBuildMetadata:
             "hyper_device_params": {
                 "pitch": self.pitch,
                 "tangent": self.tangent,
-                "focus_distance": None,
+                "focus_distance": self.focus_distance,
                 "roi": roi_dict,
                 "flip_wavelengths": self.flip_wavelengths,
                 "frame_orientation": self.frame_orientation,
@@ -44,6 +46,8 @@ class CaptureBuildMetadata:
             },
             "build_uav_params": None,
         }
+        if self.spectral_sampling_rows is not None:
+            payload["hyper_device_params"]["spectral_sampling_rows"] = list(self.spectral_sampling_rows)
         if capture_settings:
             payload["capture_settings"] = capture_settings
         if self.spectral_geometry:
@@ -150,6 +154,27 @@ def resolve_hsi_build_metadata(
         roi = load_roi_from_calibration(calibration_dir)
         wavelengths = load_wavelengths_from_calibration(calibration_dir)
 
+    sampling_rows = profile.get("spectral_sampling_rows")
+    if sampling_rows is not None:
+        # A resampling profile is a single calibration contract. Its band
+        # positions, enclosing ROI and wavelengths must be embedded together.
+        sampling_rows = list(sampling_rows)
+        roi_raw = profile.get("roi")
+        if roi_raw is not None:
+            roi = SensorRoi(
+                offset_x=int(roi_raw["top_left"][0]),
+                offset_y=int(roi_raw["top_left"][1]),
+                width=int(roi_raw["bottom_right"][0]) - int(roi_raw["top_left"][0]),
+                height=int(roi_raw["bottom_right"][1]) - int(roi_raw["top_left"][1]),
+            )
+        if profile.get("wavelengths") is not None:
+            wavelengths = list(profile["wavelengths"])
+
+    if roi is None:
+        roi = default_spectral_roi()
+    if not wavelengths:
+        wavelengths = default_spectral_wavelengths_nm()
+
     # Calibration profile is authoritative for the spectral geometry; the
     # per-recording request only acts as a fallback when the profile is silent.
     orientation = profile.get("frame_orientation") or frame_orientation or "h"
@@ -169,6 +194,7 @@ def resolve_hsi_build_metadata(
                 rotation_angle=profile.get("rotation_angle"),
                 pitch=float(profile.get("pitch", 0.3)),
                 tangent=float(profile.get("tangent", 0.0)),
+                focus_distance=profile.get("focus_distance"),
                 spectral_geometry={
                     "calibration": {
                         "zero_order_row": spectral.zero_order_row,
@@ -185,11 +211,6 @@ def resolve_hsi_build_metadata(
                 },
             )
 
-    if roi is None:
-        roi = default_spectral_roi()
-    if not wavelengths:
-        wavelengths = default_spectral_wavelengths_nm()
-
     return CaptureBuildMetadata(
         roi=roi,
         wavelengths_nm=wavelengths,
@@ -198,6 +219,8 @@ def resolve_hsi_build_metadata(
         rotation_angle=profile.get("rotation_angle"),
         pitch=float(profile.get("pitch", 0.3)),
         tangent=float(profile.get("tangent", 0.0)),
+        spectral_sampling_rows=sampling_rows,
+        focus_distance=profile.get("focus_distance"),
     )
 
 

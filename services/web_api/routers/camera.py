@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Request
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, model_validator
 
 
 
 from shared.schemas.hsi import Binning, Roi
 from shared.schemas.camera import CameraStatus
+from services.dark_current.acquisition import DarkCurrentBusyError
 
 
 
@@ -43,6 +44,16 @@ class PreviewStartRequest(BaseModel):
     gain_db: float | None = None
     binning: Binning | None = None
     roi: Roi | None = None
+    statistics_y_start: int | None = Field(None, ge=0)
+    statistics_y_end: int | None = Field(None, ge=1)
+    dark_current_profile: str | None = Field(None, min_length=1, max_length=128)
+
+    @model_validator(mode="after")
+    def validate_statistics_rows(self):
+        start, end = self.statistics_y_start, self.statistics_y_end
+        if (start is None) != (end is None) or (start is not None and end <= start):
+            raise ValueError("Statistics ROI requires 0 <= Y start < Y end")
+        return self
 
 
 
@@ -72,6 +83,10 @@ async def camera_connect(request: Request, body: ConnectRequest | None = None) -
 
         return await service.connect(serial=serial)
 
+    except DarkCurrentBusyError as exc:
+
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
     except Exception as exc:
 
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -86,7 +101,10 @@ async def camera_disconnect(request: Request) -> dict:
 
     service = request.app.state.capture_service
 
-    await service.disconnect()
+    try:
+        await service.disconnect()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     return {"connected": False}
 
@@ -160,6 +178,9 @@ async def preview_start(request: Request, body: PreviewStartRequest | None = Non
             body.binning,
             body.exposure_us,
             body.gain_db,
+            body.statistics_y_start,
+            body.statistics_y_end,
+            body.dark_current_profile,
         )
 
     except RuntimeError as exc:
@@ -178,7 +199,9 @@ async def preview_stop(request: Request):
 
     service = request.app.state.capture_service
 
-    await service.stop_preview()
+    try:
+        await service.stop_preview()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     return {"preview_active": False}
-

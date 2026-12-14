@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import math
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -37,9 +38,9 @@ def _card_scene(k: float, px_per_mm: float, *, angle_deg: float = 0.0, lines: in
     image = np.full((lines, cols), 1000.0)
     image[card] = 150.0
     image[fruit] = 300.0
-    from scipy.ndimage import gaussian_filter
+    import cv2
 
-    return gaussian_filter(image, 2.0)
+    return cv2.GaussianBlur(image, (0, 0), 2.0, borderType=cv2.BORDER_REFLECT)
 
 
 def test_moment_solver_recovers_stretch_of_rotated_card():
@@ -141,14 +142,12 @@ def test_illumination_field_flattens_a_lamp_gradient():
 
 
 def test_reflectance_scale_lands_in_both_headers(tmp_path):
-    from services.hsi.service import _append_reflectance_scale, _write_tiff_hdr
+    from services.hsi.cube import HsiCube
+    from services.hsi.service import _save_hsi_cube
 
-    hsi = SimpleNamespace(data=np.zeros((2, 3, 4), np.uint16), wavelengths=[400.0, 500.0, 600.0, 700.0])
-    tiff_hdr = tmp_path / "cube.hdr"
-    _write_tiff_hdr(tiff_hdr, hsi, "cube.tiff", REFLECTANCE_SCALE)
-    assert "reflectance scale factor = 10000" in tiff_hdr.read_text()
-    envi_hdr = tmp_path / "envi.hdr"
-    envi_hdr.write_text("ENVI\nsamples = 3\n")
-    _append_reflectance_scale(envi_hdr, REFLECTANCE_SCALE)
-    _append_reflectance_scale(envi_hdr, REFLECTANCE_SCALE)
-    assert envi_hdr.read_text().count("reflectance scale factor = 10000") == 1
+    cube = HsiCube(np.zeros((2, 3, 4), np.uint16), [400.0, 500.0, 600.0, 700.0],
+                   {"reflectance_scale_factor": REFLECTANCE_SCALE})
+    for output_format in ("tiff", "envi"):
+        info = _save_hsi_cube(cube, tmp_path / f"cube_{output_format}", output_format)
+        text = Path(info.hdr_path).read_text()
+        assert text.count("reflectance scale factor = 10000") == 1

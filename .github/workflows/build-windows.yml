@@ -1,0 +1,63 @@
+name: Build Windows application
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Application version
+        required: true
+        default: '0.3.6'
+        type: string
+      skip_self_test:
+        description: Skip runtime self-test and mark the build unverified
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+          architecture: x64
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build and verify Windows package
+        shell: pwsh
+        env:
+          CSBS_BUILD_VERSION: ${{ inputs.version }}
+          CSBS_SKIP_SELF_TEST: ${{ inputs.skip_self_test }}
+        run: |
+          $python = (Get-Command python).Source
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) { throw "Inno Setup 6 is not installed on the runner" }
+          $skip = [System.Convert]::ToBoolean($env:CSBS_SKIP_SELF_TEST)
+          & .\scripts\build_windows.ps1 -PythonExe $python -Version $env:CSBS_BUILD_VERSION -OutputDir 'dist\windows' -IsccPath $iscc -SkipSelfTest:$skip
+      - name: Upload installer and portable archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: CSBS-Windows-x64
+          if-no-files-found: error
+          path: |
+            dist/windows/CSBS-Windows-x64.zip
+            dist/windows/CSBS-*-Windows-x64-Setup.exe
+            dist/windows/build-manifest.json
+      - name: Upload self-test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: CSBS-Windows-self-test
+          if-no-files-found: warn
+          path: |
+            dist/windows/self-test-report.json
+            build/windows/self-test-*/report.json

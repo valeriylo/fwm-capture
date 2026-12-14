@@ -1,3 +1,4 @@
+# Web/API and local HSI processing runtime.
 fastapi>=0.110
 uvicorn[standard]>=0.27
 pydantic>=2.0
@@ -8,15 +9,6 @@ pillow
 numpy>=1.26
 opencv-python-headless>=4.8
 imageio-ffmpeg>=0.5
-toml>=0.10
-scipy>=1.11
-pandas>=2.0
-tqdm>=4.66
-colour-science>=0.4.4
 tifffile>=2024.2
-rasterio>=1.3
-
-# HSI library (Python 3.10). Install the wheel matching your OS/arch:
-#   pip install fw_monitor_hs-0.0.6-cp310-cp310-macosx_11_0_arm64.whl
-# macOS GDAL (one-time): brew install gdal && pip install "GDAL==$(gdal-config --version)"
-./fw_monitor_hs-0.0.6-cp310-cp310-macosx_11_0_arm64.whl
+toml>=0.10
+pyserial>=3.4,<4

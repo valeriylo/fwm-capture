@@ -1,0 +1,74 @@
+{
+  "connected": true,
+  "port": "/dev/cu.usbserial-110",
+  "phase": "polling",
+  "operation": null,
+  "h": 153.3,
+  "v": 21.0,
+  "h_raw": 3169,
+  "v_raw": 2689,
+  "h_speed": 6,
+  "v_speed": 8,
+  "stable_probe": true,
+  "max_gap_ms": 981,
+  "feedback_count": 15162,
+  "radio_gap_count": 10,
+  "may_be_moving": false,
+  "fault": false,
+  "error": null,
+  "last_result": "Заданный угол пройден. Остановка подтверждена.",
+  "last_operation": {
+    "kind": "scan_right",
+    "value": 364,
+    "result": {
+      "reason": "0",
+      "stop_confirmed": "1",
+      "head_off_confirmed": "0",
+      "reached": "1",
+      "requested_tenths": "364",
+      "travel_tenths": "369",
+      "start_H_raw": "2405",
+      "H_raw": "3169",
+      "V_raw": "2689",
+      "elapsed_ms": "2193"
+    }
+  },
+  "control_mode": "live",
+  "command_queue_ms": 13,
+  "firmware_version": "4.9-dev",
+  "capabilities": {
+    "vertical": true,
+    "points": true,
+    "scan": true,
+    "vertical_poll": true,
+    "link_diag": true,
+    "experimental": true
+  },
+  "reserved_by": null,
+  "scan": {
+    "direction": "right",
+    "requested_deg": 36.4,
+    "origin_h": 116.4,
+    "origin_h_raw": 2405,
+    "origin_v_raw": 2689,
+    "motion_seen": true,
+    "startup_retries": 0,
+    "progress_deg": 36.9,
+    "phase": "stopping",
+    "command_sent_ns": 732785581533083
+  },
+  "center": {
+    "h": 134.8,
+    "v": 21.0
+  },
+  "points": {
+    "A": null,
+    "B": null
+  },
+  "feedback_at_ns": 732968909705875,
+  "age_ms": 52,
+  "fresh": true,
+  "head_connected": true,
+  "control_ready": true,
+  "can_control": true
+}

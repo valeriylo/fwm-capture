@@ -1,62 +1,70 @@
-# Preparing the repository for GitHub
+# Preparing the repository for Git
 
-## Before the first commit
+## Commit contents
 
-1. **Do not commit secrets** — `config/settings.yaml`, `.env`, API keys, camera serials in local notes.
-2. **Do not commit environments** — `.venv/`, `frontend/node_modules/`.
-3. **Do not commit build artifacts** — `frontend/dist/` (rebuilt by `npm run build` on each machine).
-4. **Do not commit runtime data** — recordings, HSI cubes, job JSON under `data/` (see `.gitignore`).
-5. **Do commit** — source code, `data/calibration/default/`, `config/settings.example.yaml`, `.env.example`, docs, scripts.
+Commit source code, tests, documentation, dependency manifests, packaging recipes,
+GitHub workflows, `calib.json`, `data/calibration/default/`,
+`config/settings.example.yaml`, and `.env.example`.
 
-Verify nothing large is staged:
+Keep these local:
+
+- Environments and caches: `.venv/`, `node_modules/`, Python bytecode.
+- Generated output: `build/`, `dist/`, `frontend/dist/`, downloaded wheels.
+- Camera recordings, HSI cubes, exports and job statuses under `data/`.
+- User calibration profiles, imported references and dark-current profiles.
+- Local configuration, `.env`, credentials and diagnostic logs.
+
+The `.gitignore` keeps the default calibration template and `.gitkeep` placeholders.
+Application installers and portable archives belong in release assets rather than
+source commits. Ignoring a file does not remove it from the Git index if it was
+already added; unstage generated additions before committing. Keep local files on
+disk when removing them from tracking.
+
+## Review and commit
 
 ```bash
-git status
-# large files under data/recordings, data/hsi, data/jobs should NOT appear
+git status --short
+git diff --cached --stat
+git diff --cached --check
+git diff --cached
+# After reviewing the changes:
+git commit -m "Add desktop builds, native HSI processing and camera profiles"
 ```
 
-## Initialize and push
+An existing repository does not need another `git init`, branch rename or remote
+replacement. Push only after checking the intended branch and remote.
+
+## Fresh clone setup
+
+Use Python 3.10 and a Node.js version compatible with the project's Vite version
+(Node.js 22.12+ works). Follow [README.md](README.md) for platform-specific camera
+requirements and [MACOS_APP.md](docs/MACOS_APP.md) /
+[WINDOWS_APP.md](docs/WINDOWS_APP.md) for packaging.
 
 ```bash
-cd CSBS
-
-git init
-git add .
-git status                    # review carefully
-git commit -m "Initial commit: HSI web app with Windows and macOS camera support"
-
-git branch -M main
-git remote add origin https://github.com/<user>/<repo>.git
-git push -u origin main
-```
-
-## Recommended `.gitignore` coverage
-
-Already configured in `.gitignore`:
-
-- `.venv/`, `node_modules/`, `frontend/dist/`
-- `config/settings.yaml`, `.env`
-- `data/recordings/*`, `data/hsi/*`, `data/jobs/*`, `data/exports/*`
-- `logs/`, `.run/`
-
-## Fresh clone setup (for collaborators)
-
-```bash
-git clone https://github.com/<user>/<repo>.git
-cd CSBS
-python3.10 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt -r requirements-dev.txt
+python3.10 -m venv .venv
+# macOS/Linux:
+source .venv/bin/activate
+# Windows PowerShell: .\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt -r requirements-dev.txt
+python -m pip install pytest httpx
+npm --prefix frontend ci
 cp config/settings.example.yaml config/settings.yaml
-
-# macOS only:
-brew install aravis gdal
-pip install "GDAL==$(gdal-config --version)"
-
-# Windows only: install IC4 + GenTL driver, then pip install as above
-
-./scripts/start_all.sh          # or .\scripts\start_all.ps1 on Windows
 ```
 
-## Optional: GitHub Actions
+macOS camera access uses Aravis; Windows uses IC4 and the official GenTL driver.
+The HSI engine is implemented in this repository. GDAL and the old
+`fw_monitor_hs` wheel are not required.
 
-Not included yet. Future CI could run `pytest tests/` and `npm run build` on push.
+## Validation
+
+```bash
+python -m pytest -q
+npm --prefix frontend run build
+npm --prefix frontend run lint
+```
+
+The Windows GitHub Actions workflow is available as **Build Windows application**
+with a manual trigger. It builds an installer and portable archive and runs a
+packaged self-test unless explicitly skipped. A successful offline self-test
+still requires separate physical-camera validation.

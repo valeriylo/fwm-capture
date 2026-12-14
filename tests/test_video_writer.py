@@ -8,7 +8,9 @@ import numpy as np
 import pytest
 
 from tis_camera.video_writer import (
+    Gray8VideoWriter,
     Mono16VideoWriter,
+    create_scan_video_writer,
     pack_mono16_to_bgr,
     unpack_mono16_from_bgr,
     video_frame_to_mono,
@@ -84,3 +86,62 @@ def test_extract_mono16_video_to_png_frames():
         assert finalized.source_data_type == "images"
         assert finalized.path == frames_dir
         assert finalized.pixel_layout == "mono16_png"
+
+
+@pytest.mark.parametrize("width,height", [(64, 32), (63, 31), (2048, 164)])
+def test_h264_mono8_avi_round_trip_with_padded_rows(tmp_path, monkeypatch, width, height):
+    import imageio_ffmpeg
+
+    monkeypatch.setenv("IMAGEIO_FFMPEG_EXE", imageio_ffmpeg.get_ffmpeg_exe())
+    expected = [np.zeros((height, width), dtype=np.uint8),
+                np.tile(np.linspace(0, 255, width).astype(np.uint8), (height, 1)),
+                np.full((height, width), 255, dtype=np.uint8)]
+    writer = create_scan_video_writer(tmp_path / "capture.avi", width, height, 12.5, pixel_format="mono8")
+    for frame in expected:
+        padded = b"".join(row.tobytes() + b"\xa5\xa5" for row in frame)
+        writer.write_frame_raw(padded, width, height, width + 2)
+    result = writer.close()
+    assert result.codec_fourcc == "H264"
+    assert result.pixel_layout == "gray8_h264"
+    assert result.bits_per_pixel == 8
+    assert result.frame_count == 3
+    assert set(tmp_path.iterdir()) == {result.path}
+    capture = cv2.VideoCapture(str(result.path))
+    try:
+        assert capture.isOpened()
+        assert _fourcc_to_string(int(capture.get(cv2.CAP_PROP_FOURCC))).upper() == "H264"
+        assert capture.get(cv2.CAP_PROP_FPS) == pytest.approx(12.5)
+        for frame in expected:
+            ok, decoded = capture.read()
+            assert ok
+            gray = cv2.cvtColor(decoded, cv2.COLOR_BGR2GRAY)
+            assert gray.shape == (height, width)
+            assert gray.dtype == np.uint8
+            assert np.abs(gray.astype(int) - frame.astype(int)).max() <= 8
+        assert not capture.read()[0]
+    finally:
+        capture.release()
+
+
+def test_h264_encoder_failure_is_reported_and_partial_output_removed(tmp_path, monkeypatch):
+    import sys
+
+    monkeypatch.setattr("tis_camera.video_writer._resolve_ffmpeg", lambda: sys.executable)
+    writer = Gray8VideoWriter(tmp_path / "failed.avi", 64, 32, 25)
+    try:
+        writer.write_frame_array(np.zeros((32, 64), dtype=np.uint8))
+    except RuntimeError:
+        pass  # The encoder can exit before or after the first pipe write.
+    with pytest.raises(RuntimeError, match="H.264"):
+        writer.close()
+    assert not list(tmp_path.iterdir())
+    assert writer._ffmpeg_proc is None
+    assert writer._ffmpeg_errors is None
+
+
+def test_h264_requires_ffmpeg_without_silent_codec_fallback(tmp_path, monkeypatch):
+    monkeypatch.setattr("tis_camera.video_writer._resolve_ffmpeg", lambda: None)
+    writer = Gray8VideoWriter(tmp_path / "capture.avi", 64, 32, 25)
+    with pytest.raises(RuntimeError, match="FFmpeg"):
+        writer.write_frame_array(np.zeros((32, 64), dtype=np.uint8))
+    assert not list(tmp_path.iterdir())

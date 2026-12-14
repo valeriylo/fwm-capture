@@ -1,0 +1,32 @@
+{
+  "date": "2026-11-02",
+  "version": "4.8-dev",
+  "board": "esp32:esp32:esp32",
+  "esp32_core": "3.3.12",
+  "rf24": "1.6.2",
+  "flashed": true,
+  "flash_hash_verified": true,
+  "upload_baud": 115200,
+  "agent_sent_motion_or_recording_commands": false,
+  "physical_angle_scan_validated": false,
+  "frontend_build_performed": false,
+  "desktop_package_built": false,
+  "source_ui": "http://127.0.0.1:5173",
+  "api": "http://127.0.0.1:65273",
+  "tests_passed": 223,
+  "files": {
+    "firmware/artifacts/yt2000_csbs/yt2000_csbs.ino.bin": "67a779f03cb1033f01785ce97fd2ebeedcea9652bc10332e7661859da562bfd3",
+    "firmware/artifacts/yt2000_csbs/yt2000_csbs.ino.bootloader.bin": "47bbbfca119fe87190f63a67af9d85adff6433bcf3812ec92a9b9c9416a53ad1",
+    "firmware/artifacts/yt2000_csbs/yt2000_csbs.ino.merged.bin": "48d3cbd5375b4f02a4935c8701afc9cccce2647b2ecebcaec82011e1fc01adba",
+    "firmware/artifacts/yt2000_csbs/yt2000_csbs.ino.partitions.bin": "148b959cbff1c38aa8e1d5c0ba9d612c54997b945e56a63f41223eef650653a1",
+    "firmware/yt2000_csbs/AngleDisplay.h": "71877b9f5fb18a4c5b243d4e041b32082d89fd25cc7cd8646c821364c6f6b085",
+    "firmware/yt2000_csbs/AngleScan.h": "c544578b271052a05796d29229e485072779fac376e898850f5ab042707375e0",
+    "firmware/yt2000_csbs/HeadAction.h": "dc0e8b28b2e63f087d0411c77de08d4b26562695a29bb82d64752c98d0ce09d1",
+    "firmware/yt2000_csbs/LiveLink.h": "06474d4fedce466d323954cebb4dbeed814383480462d7b00645dd1909e61b87",
+    "firmware/yt2000_csbs/RawFrame.h": "4c058808512bed27fba02b9acefbb0d9884463ca527f8fddf90108d7a0e089d3",
+    "firmware/yt2000_csbs/Sequence.h": "02f78264e173d259ace7248893155a5d76964b9fe17d90e059e02ea054438311",
+    "firmware/yt2000_csbs/SmoothTrial.h": "6fe88120f52202e720255567a4a4e9d91a9084b2dd3d41b390b1f1bfc6b6f3ac",
+    "firmware/yt2000_csbs/SpeedTrial.h": "3143e8b8b4326f44147be031f175de0e5af429f5f9540434bcfc7c5f15524608",
+    "firmware/yt2000_csbs/yt2000_csbs.ino": "9023a0e16a1ee982060530f7cbc3c069a922de9e4745c1558bb8c2866482f9ad"
+  }
+}

@@ -6,6 +6,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from services.hsi.color import synthesize_rgb
+from services.hsi.formats import load_cube
 from shared.paths import HSI_DIR
 from shared.schemas.hsi import HsiInfo, RgbSynthesisRequest
 
@@ -32,11 +34,6 @@ def resolve_hsi_path(hsi_id: str, hsi_dir: Path | None = None) -> Path:
 
 
 def load_hsi_cube(path: Path):
-    from services.hsi.fw_monitor_hs import require_hs_library
-
-    require_hs_library()
-    from hs import load_hsi
-
     mtime = path.stat().st_mtime
     key = str(path.resolve())
     cached = _cache.get(key)
@@ -47,9 +44,9 @@ def load_hsi_cube(path: Path):
         hdr = path.with_suffix(".hdr")
         if not hdr.is_file():
             raise FileNotFoundError(f"ENVI header not found: {hdr}")
-        hsi = load_hsi(path, path_to_hdr=hdr)
+        hsi = load_cube(path, path_to_metadata=hdr)
     else:
-        hsi = load_hsi(path)
+        hsi = load_cube(path)
         # Wavelengths are stored in a sidecar. Prefer the ENVI .hdr written at
         # build time; fall back to the legacy "{stem}_metadata.json".
         hdr_sidecar = path.with_suffix(".hdr")
@@ -59,27 +56,30 @@ def load_hsi_cube(path: Path):
             if wavelengths:
                 hsi.wavelengths = wavelengths
         elif meta_sidecar.is_file():
-            hsi = load_hsi(path, path_to_metadata=meta_sidecar)
+            hsi = load_cube(path, path_to_metadata=meta_sidecar)
 
     _cache[key] = (mtime, hsi)
     return hsi
 
 
-def _read_hdr_wavelengths(hdr_path: Path) -> list[int]:
+def _read_hdr_wavelengths(hdr_path: Path) -> list[float]:
     """Parse the 'wavelength = {...}' block from an ENVI .hdr file."""
+    import math
     import re
 
     text = hdr_path.read_text(encoding="utf-8")
     match = re.search(r"wavelength\s*=\s*\{([^}]*)\}", text, flags=re.IGNORECASE | re.DOTALL)
     if not match:
         return []
-    values: list[int] = []
+    values: list[float] = []
     for token in match.group(1).split(","):
         token = token.strip()
         if not token:
             continue
         try:
-            values.append(int(round(float(token))))
+            value = float(token)
+            if math.isfinite(value):
+                values.append(value)
         except ValueError:
             continue
     return values
@@ -125,10 +125,7 @@ def synthesize_rgb_png(hsi, request: RgbSynthesisRequest) -> bytes:
         raise ValueError("HSI has no data")
 
     if request.mode == "simplified":
-        from hs.core.hs_image import hsi2rgb
-
-        rgb_uint8 = hsi2rgb(hsi)
-        rgb8 = rgb_uint8
+        rgb8 = synthesize_rgb(hsi)
     else:
         bands = hsi.data.shape[2]
         for name, idx in ("r", request.r_band), ("g", request.g_band), ("b", request.b_band):

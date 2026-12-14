@@ -1,0 +1,236 @@
+{
+  "job_id": "exposure_e18ab6b13314408098d4770e3e1958e2",
+  "status": "completed",
+  "phase": "completed",
+  "pass_index": 3,
+  "direction": "right",
+  "speed": 6,
+  "progress_deg": 91.1,
+  "passes": [
+    {
+      "frames": 203,
+      "pixels": 24113152,
+      "minimum": 8,
+      "maximum": 83,
+      "p01": 14,
+      "p99": 18,
+      "bright": 83,
+      "bright_fraction": 0.3254901960784314,
+      "near_clipped_fraction": 0.0,
+      "peak_fraction": 0.3254901960784314,
+      "near_clipped_pixels": 0,
+      "worst_row_near_clipped_fraction": 0.0,
+      "full_scale": 255,
+      "near_clip_threshold": 253,
+      "first_h": 117.3,
+      "last_h": 208.4,
+      "max_step_deg": 2.4000000000000057,
+      "max_frame_gap_s": 0.027134291944094002,
+      "elapsed_s": 5.050301791052334,
+      "motion_elapsed_s": 4.82526491698809,
+      "pass_index": 1,
+      "direction": "right",
+      "settings": {
+        "exposure_us": 15000.0,
+        "gain_db": 20.0
+      },
+      "frame_rate": 40.0,
+      "coverage_limit_deg": 22.5,
+      "clipped": false
+    },
+    {
+      "frames": 213,
+      "pixels": 25300992,
+      "minimum": 8,
+      "maximum": 119,
+      "p01": 14,
+      "p99": 22,
+      "bright": 119,
+      "bright_fraction": 0.4666666666666667,
+      "near_clipped_fraction": 0.0,
+      "peak_fraction": 0.4666666666666667,
+      "near_clipped_pixels": 0,
+      "worst_row_near_clipped_fraction": 0.0,
+      "full_scale": 255,
+      "near_clip_threshold": 253,
+      "first_h": 208.4,
+      "last_h": 117.3,
+      "max_step_deg": 2.700000000000003,
+      "max_frame_gap_s": 0.041951042017899454,
+      "elapsed_s": 8.404613250051625,
+      "motion_elapsed_s": 4.757406041957438,
+      "pass_index": 2,
+      "direction": "left",
+      "settings": {
+        "exposure_us": 39171.0,
+        "gain_db": 20.0
+      },
+      "frame_rate": 40.0,
+      "coverage_limit_deg": 22.5,
+      "clipped": false
+    },
+    {
+      "frames": 71,
+      "pixels": 8433664,
+      "minimum": 8,
+      "maximum": 202,
+      "p01": 13,
+      "p99": 28,
+      "bright": 202,
+      "bright_fraction": 0.792156862745098,
+      "near_clipped_fraction": 0.0,
+      "peak_fraction": 0.792156862745098,
+      "near_clipped_pixels": 0,
+      "worst_row_near_clipped_fraction": 0.0,
+      "full_scale": 255,
+      "near_clip_threshold": 253,
+      "first_h": 117.3,
+      "last_h": 208.4,
+      "max_step_deg": 2.3000000000000114,
+      "max_frame_gap_s": 0.0724768330110237,
+      "elapsed_s": 5.055083250044845,
+      "motion_elapsed_s": 4.910938124987297,
+      "pass_index": 3,
+      "direction": "right",
+      "settings": {
+        "exposure_us": 71347.0,
+        "gain_db": 20.0
+      },
+      "frame_rate": 40.0,
+      "coverage_limit_deg": 22.5,
+      "clipped": false
+    }
+  ],
+  "error": null,
+  "request": {
+    "scan": {
+      "direction": "right",
+      "speed": 5,
+      "angle_deg": 90.0,
+      "center_h": 163.0
+    },
+    "mode": "2048x1536@60",
+    "pixel_format": "mono8",
+    "binning": {
+      "horizontal": 2,
+      "vertical": 2
+    },
+    "roi": null,
+    "exposure_us": 15000.0,
+    "gain_db": 20.0,
+    "gain_min_db": 0.0,
+    "gain_max_db": 20.0,
+    "y_start": 522,
+    "y_end": 638,
+    "max_exposure_us": 500000.0
+  },
+  "original": {
+    "exposure_us": 15000.0,
+    "gain_db": 20.0
+  },
+  "recommended": {
+    "exposure_us": 71347.0,
+    "gain_db": 20.0
+  },
+  "recommended_pass_index": 3,
+  "brightness_method": "roi_absolute_max",
+  "fallback_used": false,
+  "verified": false,
+  "left_h": 118.0,
+  "right_h": 208.0,
+  "camera_serial": "02524135",
+  "report_path": "/Users/mac/Desktop/CSBS/data/exposure_scans/exposure_e18ab6b13314408098d4770e3e1958e2.json",
+  "restored": false,
+  "head_actions": [
+    {
+      "kind": "scan_left",
+      "value": 453,
+      "result": {
+        "reason": "0",
+        "stop_confirmed": "1",
+        "head_off_confirmed": "0",
+        "reached": "1",
+        "requested_tenths": "453",
+        "travel_tenths": "460",
+        "start_H_raw": "3374",
+        "H_raw": "2425",
+        "V_raw": "2689",
+        "elapsed_ms": "2652"
+      },
+      "error": null
+    },
+    {
+      "kind": "scan_right",
+      "value": 907,
+      "result": {
+        "reason": "0",
+        "stop_confirmed": "1",
+        "head_off_confirmed": "0",
+        "reached": "1",
+        "requested_tenths": "907",
+        "travel_tenths": "911",
+        "start_H_raw": "2425",
+        "H_raw": "4306",
+        "V_raw": "2689",
+        "elapsed_ms": "4992"
+      },
+      "error": null
+    },
+    {
+      "kind": "scan_left",
+      "value": 904,
+      "result": {
+        "reason": "0",
+        "stop_confirmed": "1",
+        "head_off_confirmed": "0",
+        "reached": "1",
+        "requested_tenths": "904",
+        "travel_tenths": "911",
+        "start_H_raw": "4306",
+        "H_raw": "2425",
+        "V_raw": "2689",
+        "elapsed_ms": "4992",
+        "startup_retries": "1",
+        "failed_start": {
+          "reason": "4",
+          "stop_confirmed": "1",
+          "head_off_confirmed": "0",
+          "reached": "0",
+          "requested_tenths": "904",
+          "travel_tenths": "0",
+          "start_H_raw": "4306",
+          "H_raw": "4306",
+          "V_raw": "2689",
+          "elapsed_ms": "3273"
+        }
+      },
+      "error": null
+    },
+    {
+      "kind": "scan_right",
+      "value": 907,
+      "result": {
+        "reason": "0",
+        "stop_confirmed": "1",
+        "head_off_confirmed": "0",
+        "reached": "1",
+        "requested_tenths": "907",
+        "travel_tenths": "911",
+        "start_H_raw": "2425",
+        "H_raw": "4306",
+        "V_raw": "2689",
+        "elapsed_ms": "4993"
+      },
+      "error": null
+    }
+  ],
+  "target_fraction": 0.85,
+  "warnings": [
+    "Проверка яркости на H6 не подтверждает отсутствие смаза на рабочей скорости.",
+    "Стартовая команда Zyfon была повторена после подтверждённой остановки: головка не начинала движение.",
+    "Целевая яркость максимума ROI 85% не достигнута. Применена ранее измеренная пара без насыщения; проверьте освещение и ROI или повторите подбор.",
+    "Экспозиция длиннее периода выбранной частоты кадров: фактический FPS будет ниже. Проверьте смаз на рабочей скорости."
+  ],
+  "exposure_cap_us": 500000.0,
+  "coverage_exposure_cap_us": 965052.9833976179
+}

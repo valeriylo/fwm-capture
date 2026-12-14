@@ -1,0 +1,38 @@
+{
+  "commands": "HYBRID, POWER, PERIOD20, LIVE ON/OFF, STATUS, PING; no movement commands",
+  "profiles": [
+    {
+      "power": 0,
+      "duration_s": 12.01,
+      "feedback": 569,
+      "max_gap_ms": 61,
+      "gap_count": 0,
+      "ready_reports": 89,
+      "total_reports": 120,
+      "h_raw": 3184,
+      "v_raw": 1924
+    },
+    {
+      "power": 1,
+      "duration_s": 12.01,
+      "feedback": 508,
+      "max_gap_ms": 100,
+      "gap_count": 0,
+      "ready_reports": 89,
+      "total_reports": 120,
+      "h_raw": 3184,
+      "v_raw": 1924
+    },
+    {
+      "power": 2,
+      "duration_s": 12.01,
+      "feedback": 0,
+      "max_gap_ms": 0,
+      "gap_count": 0,
+      "ready_reports": 0,
+      "total_reports": 120,
+      "h_raw": 3184,
+      "v_raw": 1924
+    }
+  ]
+}

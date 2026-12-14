@@ -18,17 +18,20 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { useSessionState, useSessionRef } from '../hooks/useSessionState'
 import { api } from '../api/client'
 
 export function ViewerPage() {
   const [params] = useSearchParams()
   const hsiFromUrl = params.get('hsi')
-  const [selectedId, setSelectedId] = useState('')
-  const [viewTab, setViewTab] = useState(0)
-  const [bandIndex, setBandIndex] = useState(0)
-  const [rBand, setRBand] = useState(0)
-  const [gBand, setGBand] = useState(0)
-  const [bBand, setBBand] = useState(0)
+  const initializedCube = useSessionRef('viewer', 'initializedCube', '')
+  const lastUrl = useSessionRef<string | null>('viewer', 'lastUrl', null)
+  const [selectedId, setSelectedId] = useSessionState('viewer', 'selectedId', '')
+  const [viewTab, setViewTab] = useSessionState('viewer', 'viewTab', 0)
+  const [bandIndex, setBandIndex] = useSessionState('viewer', 'bandIndex', 0)
+  const [rBand, setRBand] = useSessionState('viewer', 'rBand', 0)
+  const [gBand, setGBand] = useSessionState('viewer', 'gBand', 0)
+  const [bBand, setBBand] = useSessionState('viewer', 'bBand', 0)
   const [rgbUrl, setRgbUrl] = useState<string | null>(null)
   const [rgbError, setRgbError] = useState<string | null>(null)
 
@@ -37,7 +40,7 @@ export function ViewerPage() {
     queryFn: api.listHsiFiles,
   })
 
-  const fileList = files?.files ?? []
+  const fileList = useMemo(() => files?.files ?? [], [files?.files])
 
   const activeId = useMemo(() => {
     if (selectedId) return selectedId
@@ -54,13 +57,24 @@ export function ViewerPage() {
   })
 
   useEffect(() => {
+    if (hsiFromUrl && lastUrl.current !== hsiFromUrl) {
+      lastUrl.current = hsiFromUrl
+      setSelectedId(hsiFromUrl)
+    }
+  }, [hsiFromUrl, lastUrl, setSelectedId])
+
+  useEffect(() => {
     if (!hsiInfo) return
+    const signature = `${hsiInfo.hsi_id}:${hsiInfo.hsi_path}:${hsiInfo.bands}`
+    if (initializedCube.current === signature) return
+    initializedCube.current = signature
+    setRgbUrl(null)
     const mid = Math.floor(hsiInfo.bands / 2)
     setBandIndex(mid)
     setRBand(Math.min(hsiInfo.bands - 1, Math.floor(hsiInfo.bands * 0.7)))
     setGBand(mid)
     setBBand(Math.floor(hsiInfo.bands * 0.2))
-  }, [hsiInfo?.hsi_id, hsiInfo?.bands])
+  }, [hsiInfo, initializedCube, setBandIndex, setRBand, setGBand, setBBand])
 
   useEffect(() => {
     return () => {
@@ -69,7 +83,7 @@ export function ViewerPage() {
   }, [rgbUrl])
 
   const bandImageUrl =
-    activeId && hsiInfo ? `${api.hsiBandUrl(activeId, bandIndex)}?t=${bandIndex}` : ''
+    activeId && hsiInfo ? `${api.hsiBandUrl(activeId, bandIndex)}?t=${bandIndex}&source=${encodeURIComponent(hsiInfo.hsi_path)}` : ''
 
   const wavelengthLabel =
     hsiInfo && hsiInfo.wavelengths_nm[bandIndex] != null
@@ -128,7 +142,7 @@ export function ViewerPage() {
           )}
 
           {activeFile && (
-            <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 2 }}>
               <Button size="small" variant="outlined" href={api.downloadUrl(activeFile.path)} target="_blank" rel="noreferrer">
                 Скачать данные
               </Button>
@@ -168,7 +182,7 @@ export function ViewerPage() {
               {viewTab === 1 && (
                 <Stack spacing={2}>
                   <Button variant="contained" onClick={() => renderRgb('simplified')}>
-                    Упрощённый RGB (fw_monitor_hs)
+                    Упрощённый RGB
                   </Button>
 
                   <Typography variant="subtitle2">RGB по индексам каналов</Typography>

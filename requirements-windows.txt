@@ -1,0 +1,21 @@
+# Build with CPython 3.10 x64 on Windows 10/11. GenTL drivers are external.
+numpy==1.26.4
+opencv-python-headless==4.11.0.86
+pillow==10.4.0
+tifffile==2024.9.20
+toml==0.10.2
+imageio-ffmpeg==0.6.0
+fastapi==0.138.2
+uvicorn[standard]==0.49.0
+pydantic==2.11.9
+python-multipart==0.0.32
+websockets==16.0
+imagingcontrol4==1.5.3.3316
+pythonnet==3.0.5
+clr-loader==0.2.8
+pyinstaller==6.22.0
+pyinstaller-hooks-contrib==2026.8
+pywebview==6.1
+pyserial==3.4
+# YC Onion BLE slider (WinRT backend is pulled in on Windows)
+bleak==3.0.2

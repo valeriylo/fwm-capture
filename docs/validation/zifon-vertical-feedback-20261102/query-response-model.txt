@@ -1,0 +1,2 @@
+legacy elapsed_ms=240 reason=3 queries=0 motion_packets=12 feedback=0
+interleaved elapsed_ms=4000 reason=0 queries=100 motion_packets=100 feedback=100

@@ -1,0 +1,131 @@
+{
+  "job_id": "exposure_2b46979a8d2f4f45a84bb1f8e2b3a9e7",
+  "status": "failed",
+  "phase": "failed",
+  "pass_index": 2,
+  "direction": "left",
+  "speed": 6,
+  "progress_deg": 31.2,
+  "passes": [
+    {
+      "frames": 78,
+      "pixels": 9265152,
+      "minimum": 8,
+      "maximum": 84,
+      "p01": 14,
+      "p99": 17,
+      "bright": 22.0,
+      "bright_fraction": 0.08627450980392157,
+      "near_clipped_fraction": 0.0,
+      "worst_row_near_clipped_fraction": 0.0,
+      "full_scale": 255,
+      "near_clip_threshold": 253,
+      "first_h": 168.3,
+      "last_h": 199.5,
+      "max_step_deg": 2.0,
+      "max_frame_gap_s": 0.025113374926149845,
+      "elapsed_s": 1.9252125000348315,
+      "motion_elapsed_s": 1.7252799170091748,
+      "pass_index": 1,
+      "direction": "right",
+      "settings": {
+        "exposure_us": 15000.0,
+        "gain_db": 20.0
+      },
+      "coverage_limit_deg": 7.5
+    }
+  ],
+  "error": "Недостаточное покрытие угла свежими кадрами. Сократите ROI или увеличьте частоту кадров",
+  "request": {
+    "scan": {
+      "direction": "right",
+      "speed": 3,
+      "angle_deg": 30.0,
+      "center_h": 183.8
+    },
+    "mode": "2048x1536@60",
+    "pixel_format": "mono8",
+    "binning": {
+      "horizontal": 2,
+      "vertical": 2
+    },
+    "roi": null,
+    "exposure_us": 15000.0,
+    "gain_db": 20.0,
+    "gain_min_db": 0.0,
+    "gain_max_db": 20.0,
+    "y_start": 522,
+    "y_end": 638,
+    "max_exposure_us": 500000.0
+  },
+  "original": {
+    "exposure_us": 15000.0,
+    "gain_db": 20.0
+  },
+  "recommended": null,
+  "verified": false,
+  "left_h": 168.8,
+  "right_h": 198.8,
+  "camera_serial": "02524135",
+  "report_path": "/Users/mac/Desktop/CSBS/data/exposure_scans/exposure_2b46979a8d2f4f45a84bb1f8e2b3a9e7.json",
+  "restored": true,
+  "head_actions": [
+    {
+      "kind": "scan_left",
+      "value": 304,
+      "result": {
+        "reason": "0",
+        "stop_confirmed": "1",
+        "head_off_confirmed": "0",
+        "reached": "1",
+        "requested_tenths": "304",
+        "travel_tenths": "309",
+        "start_H_raw": "4116",
+        "H_raw": "3478",
+        "V_raw": "2689",
+        "elapsed_ms": "1892"
+      },
+      "error": null
+    },
+    {
+      "kind": "scan_right",
+      "value": 305,
+      "result": {
+        "reason": "0",
+        "stop_confirmed": "1",
+        "head_off_confirmed": "0",
+        "reached": "1",
+        "requested_tenths": "305",
+        "travel_tenths": "312",
+        "start_H_raw": "3478",
+        "H_raw": "4123",
+        "V_raw": "2689",
+        "elapsed_ms": "1892"
+      },
+      "error": null
+    },
+    {
+      "kind": "scan_left",
+      "value": 307,
+      "result": {
+        "reason": "0",
+        "stop_confirmed": "1",
+        "head_off_confirmed": "0",
+        "reached": "1",
+        "requested_tenths": "307",
+        "travel_tenths": "312",
+        "start_H_raw": "4123",
+        "H_raw": "3478",
+        "V_raw": "2689",
+        "elapsed_ms": "1894"
+      },
+      "error": null
+    }
+  ],
+  "target_fraction": 0.85,
+  "warnings": [
+    "Проверка яркости на H6 не подтверждает отсутствие смаза на рабочей скорости."
+  ],
+  "exposure_cap_us": 345055.98340183496,
+  "coverage_exposure_cap_us": 345055.98340183496
+}

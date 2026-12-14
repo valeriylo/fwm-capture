@@ -1,0 +1,54 @@
+{
+  "job_id": "exposure_9f163c5e224d4f8c92986b380fdaf32b",
+  "status": "failed",
+  "phase": "failed",
+  "pass_index": 0,
+  "direction": "right",
+  "speed": 6,
+  "progress_deg": 0,
+  "passes": [],
+  "error": "Скорость H6 не подтверждена",
+  "request": {
+    "scan": {
+      "direction": "right",
+      "speed": 3,
+      "angle_deg": 20.0,
+      "center_h": 198.0
+    },
+    "mode": "2048x1536@60",
+    "pixel_format": "mono8",
+    "binning": {
+      "horizontal": 2,
+      "vertical": 2
+    },
+    "roi": null,
+    "dark_current_profile": null,
+    "exposure_us": 15000.0,
+    "gain_db": 20.0,
+    "gain_min_db": 0.0,
+    "gain_max_db": 20.0,
+    "y_start": 522,
+    "y_end": 638,
+    "max_exposure_us": 500000.0
+  },
+  "original": {
+    "exposure_us": 15000.0,
+    "gain_db": 20.0
+  },
+  "recommended": null,
+  "recommended_pass_index": null,
+  "brightness_method": "roi_absolute_max",
+  "dark_current_ranges": null,
+  "fallback_used": false,
+  "verified": false,
+  "left_h": 188.0,
+  "right_h": 208.0,
+  "camera_serial": "02524135",
+  "report_path": "/Users/mac/Desktop/CSBS/data/exposure_scans/exposure_9f163c5e224d4f8c92986b380fdaf32b.json",
+  "restored": true,
+  "head_actions": [],
+  "target_fraction": 0.85,
+  "warnings": [
+    "Проверка яркости на H6 не подтверждает отсутствие смаза на рабочей скорости."
+  ]
+}

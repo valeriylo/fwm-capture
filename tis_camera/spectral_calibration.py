@@ -144,6 +144,9 @@ class SpectralCalibration:
     source: str | None = None
     created_at: str | None = None
     notes: tuple[str, ...] = ()
+    # Camera the calibration was measured on. The grating/sensor mapping is
+    # specific to one camera; profiles of another camera must not use it.
+    camera_serial: str | None = None
 
     # --- model ---------------------------------------------------------------
 
@@ -264,6 +267,7 @@ class SpectralCalibration:
             source=data.get("source"),
             created_at=data.get("created_at"),
             notes=tuple(data.get("notes", [])),
+            camera_serial=data.get("camera_serial"),
         )
 
     def save(self, calibration_dir: Path) -> Path:

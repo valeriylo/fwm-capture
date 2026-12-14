@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from tempfile import TemporaryFile
 from typing import Literal
 
 import numpy as np
@@ -16,7 +18,7 @@ except ImportError:  # pragma: no cover
     cv2 = None  # type: ignore
 
 
-SourceDataType = Literal["video", "images"]
+SourceDataType = Literal["video", "images", "raw"]
 
 # Lossless codecs that preserve packed Mono16 through OpenCV VideoCapture.
 _OPENCV_PACKED_FOURCCS: tuple[str, ...] = ("FFV1", "HFYU")
@@ -33,6 +35,7 @@ class VideoCaptureResult:
     bits_per_pixel: int = 16
     codec_fourcc: str = "FFV1"
     pixel_layout: str = "packed_mono16_bgr"
+    diagnostics: dict = field(default_factory=dict)
 
 
 def raw_bytes_to_frame(
@@ -150,8 +153,11 @@ def _fourcc_from_chars(chars: str):
 
 
 def _resolve_ffmpeg() -> str | None:
-    """Locate an ffmpeg executable: system PATH first, then the static binary
-    bundled with imageio-ffmpeg (installed into the venv)."""
+    """Locate the selected encoder, system ffmpeg, or imageio's static binary."""
+    # Desktop bundles explicitly select their included static encoder.
+    bundled = os.environ.get("IMAGEIO_FFMPEG_EXE")
+    if bundled and Path(bundled).is_file():
+        return bundled
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg:
         return ffmpeg
@@ -385,7 +391,7 @@ class Mono16VideoWriter:
         self.height = height
         self.output_path.parent.mkdir(parents=True, exist_ok=True)
 
-        ffmpeg = shutil.which("ffmpeg")
+        ffmpeg = _resolve_ffmpeg()
         if ffmpeg:
             self._start_ffmpeg(ffmpeg)
         if self._ffmpeg_proc is None:
@@ -574,7 +580,7 @@ def finalize_mono16_capture_result(
 
 
 class Gray8VideoWriter:
-    """Writes 8-bit grayscale frames into an MJPG AVI (BGR replicated), like example.avi."""
+    """Write Mono8 as H.264 AVI using the bundled FFmpeg encoder."""
 
     def __init__(
         self,
@@ -584,7 +590,7 @@ class Gray8VideoWriter:
         fps: float,
         *,
         source_bits: int = 8,
-        fourcc: str = "MJPG",
+        fourcc: str = "H264",
     ) -> None:
         if cv2 is None:
             raise RuntimeError(
@@ -603,6 +609,9 @@ class Gray8VideoWriter:
         self._fourcc = fourcc
         self._frame_count = 0
         self._cv_writer = None
+        self._ffmpeg_proc: subprocess.Popen | None = None
+        self._ffmpeg_errors = None
+        self._closed = False
         self._png_dir: Path | None = None
         self._codec_fourcc = fourcc
         self._opened = False
@@ -619,6 +628,30 @@ class Gray8VideoWriter:
         self.width = width
         self.height = height
         self.output_path.parent.mkdir(parents=True, exist_ok=True)
+
+        if self._fourcc == "H264":
+            ffmpeg = _resolve_ffmpeg()
+            if not ffmpeg:
+                raise RuntimeError("Для записи AVI H.264 требуется FFmpeg.")
+            self._ffmpeg_errors = TemporaryFile()
+            try:
+                self._ffmpeg_proc = subprocess.Popen(
+                    [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-xerror", "-y",
+                     "-f", "rawvideo", "-pixel_format", "gray", "-video_size", f"{width}x{height}",
+                     "-framerate", f"{self.fps:g}", "-i", "pipe:0", "-an",
+                     "-c:v", "libx264rgb", "-preset", "veryfast", "-crf", "18",
+                     "-tune", "zerolatency", "-bf", "0",
+                     # RGB avoids OpenCV YUV conversion artifacts at odd ROI dimensions.
+                     "-pix_fmt", "bgr24", "-vtag", "H264", "-f", "avi", str(self.output_path)],
+                    stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=self._ffmpeg_errors,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+            except BaseException:
+                self._ffmpeg_errors.close()
+                self._ffmpeg_errors = None
+                raise
+            self._opened = True
+            return
 
         writer = cv2.VideoWriter(
             str(self.output_path),
@@ -638,7 +671,12 @@ class Gray8VideoWriter:
         self._opened = True
 
     def _write_gray(self, gray: np.ndarray) -> None:
-        if self._cv_writer is not None:
+        if self._ffmpeg_proc is not None:
+            try:
+                self._ffmpeg_proc.stdin.write(memoryview(np.ascontiguousarray(gray)))
+            except (BrokenPipeError, OSError) as exc:
+                raise RuntimeError("Ошибка записи AVI H.264; проверьте место на диске и доступность кодека.") from exc
+        elif self._cv_writer is not None:
             self._cv_writer.write(cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR))
         elif self._png_dir is not None:
             cv2.imwrite(str(self._png_dir / f"{self._frame_count:06d}.png"), gray)
@@ -662,6 +700,36 @@ class Gray8VideoWriter:
         return self._frame_count
 
     def close(self) -> VideoCaptureResult:
+        if self._closed:
+            raise RuntimeError("Запись AVI уже закрыта.")
+        self._closed = True
+        if self._ffmpeg_proc is not None:
+            process = self._ffmpeg_proc
+            try:
+                try:
+                    process.stdin.close()
+                except BrokenPipeError:
+                    pass  # Report the encoder's own error after it exits.
+                try:
+                    returncode = process.wait(timeout=120)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+                    raise RuntimeError("Превышено время завершения записи AVI H.264.")
+                if returncode or not self.output_path.is_file() or not self.output_path.stat().st_size:
+                    self._ffmpeg_errors.seek(0)
+                    error = self._ffmpeg_errors.read().decode("utf-8", errors="replace").strip()
+                    raise RuntimeError(f"Не удалось сохранить AVI H.264. {error}".strip())
+            except BaseException:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
+                self.output_path.unlink(missing_ok=True)
+                raise
+            finally:
+                self._ffmpeg_errors.close()
+                self._ffmpeg_errors = None
+                self._ffmpeg_proc = None
         if self._png_dir is not None:
             result_path = self._png_dir
             source_type: SourceDataType = "images"
@@ -680,5 +748,5 @@ class Gray8VideoWriter:
             fps=self.fps,
             bits_per_pixel=8,
             codec_fourcc=self._codec_fourcc,
-            pixel_layout="gray8_mjpg",
+            pixel_layout="gray8_h264" if self._fourcc == "H264" else "gray8_mjpg",
         )

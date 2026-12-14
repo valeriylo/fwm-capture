@@ -1,0 +1,20 @@
+esptool v5.3.1
+Serial port /dev/cu.usbserial-210:
+Connecting....
+Connected to ESP32 on /dev/cu.usbserial-210:
+Chip type:          ESP32-D0WD-V3 (revision v3.1)
+Features:           Wi-Fi, BT, Dual Core + LP Core, 240MHz, Vref calibration in eFuse, Coding Scheme None
+Crystal frequency:  40MHz
+MAC:                68:09:47:9d:cd:58
+
+Uploading stub flasher...
+Running stub flasher...
+
+A fatal error occurred: Unable to verify flash chip connection (No more data to read from the serial port. This can have many causes, for troubleshooting steps visit: https://docs.espressif.com/projects/esptool/en/latest/troubleshooting.html).
+Stub flasher running.
+Changing baud rate to 921600...
+Changed.
+
+
+Hard resetting via RTS pin...
+Failed uploading: uploading error: exit status 2

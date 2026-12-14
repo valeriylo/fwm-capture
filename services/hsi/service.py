@@ -1,5 +1,26 @@
+"""HSI cube build: native push-broom assembly plus scanner corrections.
+
+Order of one build (``HSIBuilderAdapter.build``):
+
+1. Build parameters from the recording sidecar (``*_build_params.json``), or a
+   saved calibration profile; an optional build-ROI override relabels bands
+   from the recording's laser calibration (``spectral_geometry``).
+2. ``build_cube`` (services/hsi/builder.py): frames -> (lines, samples, bands).
+3. Dark level: a dark recording (lens cap on) averaged through the same
+   pipeline, or a saved dark-current profile interpolated for exposure/gain.
+4. Stray light (needs a dark level and a laser calibration): the light floor
+   on sensor rows just past the short-wavelength end is subtracted per line.
+5. Trim to the lines recorded while the slider moved (slider scans).
+6. White reference (PTFE): a separate recording, chosen lines, or the lines
+   found automatically; optionally a smooth 2-D light map from every PTFE
+   pixel. With a white reference the cube becomes reflectance x 10000 (uint16);
+   without it, the dark level is subtracted.
+7. Bands are put in increasing wavelength order (the -1 diffraction order
+   puts long wavelengths on the first rows), then the cube is saved.
+"""
 from __future__ import annotations
 
+import copy
 import json
 import uuid
 from dataclasses import dataclass, field
@@ -8,10 +29,20 @@ from pathlib import Path
 from threading import Lock, Thread
 from typing import Callable
 
-from services.hsi.fw_monitor_hs import HsiLibraryNotAvailableError, require_hs_library
+import numpy as np
+
+from services.hsi.builder import ROI, build_cube, load_build_metadata, preprocess_frame
+from services.hsi.formats import save_cube
+from shared.morphology import binary_erosion, uniform_filter1d
 from shared.schemas.hsi import BuildJobStatus, BuildParams, HsiInfo
 from tis_camera.build_metadata import build_metadata_path_for_source
 from tis_camera.spectral_calibration import load_spectral_calibration
+
+
+DARK_CURRENT_WORKSPACE_BYTES = 16 * 1024 * 1024
+BIT_DEPTH_MISMATCH = (
+    "Глубина сигнала тёмного кадра отличается от записи. Снимите тёмный ток с той же глубиной сигнала."
+)
 
 
 def _override_build_roi_y(build_params, y_start: int | None, y_end: int | None) -> None:
@@ -23,8 +54,6 @@ def _override_build_roi_y(build_params, y_start: int | None, y_end: int | None) 
     """
     if y_start is None and y_end is None:
         return
-
-    from hs.build_hsi.builder_params import ROI
 
     hd = build_params.hyper_device_params
     roi = getattr(hd, "roi", None)
@@ -47,13 +76,9 @@ def _override_build_roi_y(build_params, y_start: int | None, y_end: int | None) 
     hd.roi = ROI(top_left=(x0, new_y0), bottom_right=(x1, new_y1))
 
 
-def _spectral_geometry(metadata_path: Path) -> dict | None:
-    try:
-        with metadata_path.open(encoding="utf-8") as file:
-            payload = json.load(file)
-    except (OSError, ValueError):
-        return None
-    geometry = payload.get("spectral_geometry")
+def _spectral_geometry(build_params) -> dict | None:
+    """Laser calibration + capture geometry written into the recording sidecar."""
+    geometry = (getattr(build_params, "metadata", None) or {}).get("spectral_geometry")
     return geometry if isinstance(geometry, dict) else None
 
 
@@ -82,28 +107,20 @@ def _relabel_bands(build_params, spectral_geometry: dict | None) -> None:
 def _apply_band_order(hsi, build_params) -> None:
     """Put bands in increasing wavelength order.
 
-    fw_monitor_hs reads ``flip_wavelengths`` but does not act on it; the -1
-    diffraction order puts long wavelengths on the first frame rows.
+    The native builder keeps the legacy behaviour of ignoring
+    ``flip_wavelengths``; the -1 diffraction order puts long wavelengths on
+    the first frame rows, so the flip is applied here, after all corrections.
     """
     if not getattr(build_params.hyper_device_params, "flip_wavelengths", False):
         return
     if hsi.data is not None:
-        hsi.data = hsi.data[:, :, ::-1].copy()
+        hsi.data = np.ascontiguousarray(hsi.data[:, :, ::-1])
     if hsi.wavelengths:
         hsi.wavelengths = list(hsi.wavelengths)[::-1]
 
 
 def _build_cube(source_path: Path, source_data_type: str, build_params):
-    """Run HSBuilder and return the assembled HSImage."""
-    from hs.build_hsi.hsi_builder import HSBuilder
-
-    builder = HSBuilder(
-        path_to_hs_source=str(source_path),
-        source_data_type=source_data_type,
-        build_params=build_params,
-    )
-    builder.build_hsi()
-    return builder.get_hsi()
+    return build_cube(source_path, source_data_type, build_params)
 
 
 REFLECTANCE_SCALE = 10_000  # reflectance cubes are stored as uint16 = R * 10000
@@ -125,20 +142,44 @@ def prefer_frames_folder(path: Path) -> Path:
     return path
 
 
-def _reference_mean(path: Path, build_params, *, kind: str):
-    """Mean (samples, bands) frame of a reference recording built like the scan.
+def _reference_build_params(path: Path, build_params):
+    """Scan build parameters adapted to decode a separate reference recording.
 
-    The reference is run through the same build pipeline (orientation, ROI,
-    rotation), so its per-line shape matches the main cube.
+    Cropping, rotation and spectral sampling stay the scan's (same detector
+    mapping); the storage layout (bit depth, packing, frame count) comes from
+    the reference's own sidecar. Scan timing (motion window) never applies.
+    The bit depth is checked before any frame is decoded.
     """
-    import numpy as np
+    params = copy.deepcopy(build_params)
+    for key in ("motion_interval_ns", "zifon_scan", "frame_count"):
+        params.capture_settings.pop(key, None)
+    metadata_path = build_metadata_path_for_source(path)
+    if metadata_path.is_file():
+        reference = load_build_metadata(metadata_path)
+        scan_bits = build_params.capture_settings.get("bits_per_pixel")
+        reference_bits = reference.capture_settings.get("bits_per_pixel")
+        if scan_bits is not None and reference_bits is not None and scan_bits != reference_bits:
+            raise ValueError(BIT_DEPTH_MISMATCH)
+        params.capture_settings = reference.capture_settings
+    return params
 
-    path = prefer_frames_folder(path)
+
+def _reference_mean(path: Path, build_params, *, kind: str, scan_dtype=None):
+    """Mean (samples, bands) frame of a reference recording built like the scan."""
+    path = prefer_frames_folder(Path(path))
     if not path.exists():
         raise FileNotFoundError(f"{kind} recording not found: {path}")
-    reference = _build_cube(path, _detect_source_data_type(path), build_params)
+    source_data_type = _detect_source_data_type(path)
+    params = _reference_build_params(path, build_params)
+    reference = _build_cube(path, source_data_type, params)
     if reference.data is None or reference.data.shape[0] == 0:
         raise ValueError(f"{kind} recording produced no frames: {path}")
+    if (
+        scan_dtype is not None
+        and (source_data_type == "raw" or path.suffix.lower() == ".mkv")
+        and reference.data.dtype != scan_dtype
+    ):
+        raise ValueError(BIT_DEPTH_MISMATCH)
     return reference.data.astype(np.float32).mean(axis=0)
 
 
@@ -149,6 +190,57 @@ def _check_reference_shape(reference, hsi, kind: str) -> None:
             f"{hsi.data.shape[1:]}. Record it with the same ROI, binning and "
             "build parameters as the scan."
         )
+
+
+def _subtract_dark_profile(data, dark_mean) -> None:
+    """Correct the owned cube in place with one bounded float32 workspace."""
+    if not data.flags.c_contiguous or not data.flags.writeable:
+        raise ValueError("Куб для коррекции тёмного тока должен быть непрерывным и доступным для записи")
+    values_per_line = int(data.shape[1]) * int(data.shape[2])
+    capacity = DARK_CURRENT_WORKSPACE_BYTES // np.dtype(np.float32).itemsize
+    columns_per_chunk = min(values_per_line, max(1, capacity))
+    lines_per_chunk = min(data.shape[0], max(1, capacity // columns_per_chunk))
+    work = np.empty((lines_per_chunk, columns_per_chunk), dtype=np.float32)
+    pixels = data.reshape(data.shape[0], values_per_line)
+    dark = dark_mean.reshape(values_per_line)
+    maximum = np.iinfo(data.dtype).max if np.issubdtype(data.dtype, np.integer) else None
+    # Usually each chunk covers full scan lines. A detector strip larger than
+    # the budget is also split along its flattened spatial/spectral axis.
+    for column in range(0, values_per_line, columns_per_chunk):
+        end_column = min(column + columns_per_chunk, values_per_line)
+        for line in range(0, data.shape[0], lines_per_chunk):
+            end_line = min(line + lines_per_chunk, data.shape[0])
+            chunk = work[:end_line-line, :end_column-column]
+            np.subtract(pixels[line:end_line, column:end_column], dark[None, column:end_column],
+                        out=chunk, dtype=np.float32)
+            if maximum is not None:
+                np.clip(chunk, 0, maximum, out=chunk)
+            pixels[line:end_line, column:end_column] = chunk
+
+
+def _subtract_dark(hsi, dark_mean) -> None:
+    hsi.data = np.ascontiguousarray(hsi.data)
+    if not hsi.data.flags.writeable:
+        hsi.data = hsi.data.copy()
+    _subtract_dark_profile(hsi.data, dark_mean)
+
+
+def _apply_dark_current(hsi, dark_path: Path, build_params) -> None:
+    """Subtract the mean dark-current frame from every line of the cube.
+
+    The dark recording is run through the exact same build pipeline
+    (orientation, ROI, rotation, spectral resampling), so its per-line shape
+    matches the main cube.
+    """
+    dark_mean = _reference_mean(Path(dark_path), build_params, kind="Dark-current", scan_dtype=hsi.data.dtype)
+    if dark_mean.shape != hsi.data.shape[1:]:
+        raise ValueError(
+            "Dark-current frame shape "
+            f"{dark_mean.shape} does not match cube line shape "
+            f"{hsi.data.shape[1:]}. Use a dark source with the same resolution "
+            "and build parameters as the scan."
+        )
+    _subtract_dark(hsi, dark_mean)
 
 
 STRAY_GUARD_ROWS = 8
@@ -177,30 +269,53 @@ def stray_guard_rows(spectral_geometry: dict | None) -> tuple[int, int] | None:
     return rows if rows[1] - rows[0] >= 4 else None
 
 
-def _guard_cube_median(path: Path, build_params, rows: tuple[int, int]):
-    """(lines, samples) median over the guard rows, built with the scan's pipeline."""
-    import copy
-
-    import numpy as np
-
+def _guard_build_params(build_params, rows: tuple[int, int]):
+    """Build parameters that keep only the guard rows, unresampled."""
     params = copy.deepcopy(build_params)
     _override_build_roi_y(params, rows[0], rows[1])
-    params.hyper_device_params.flip_wavelengths = False
-    params.hyper_device_params.wavelengths = [float(i) for i in range(rows[1] - rows[0])]
-    guard = _build_cube(path, _detect_source_data_type(path), params)
+    device = params.hyper_device_params
+    device.flip_wavelengths = False
+    device.spectral_sampling_rows = None
+    device.wavelengths = [float(i) for i in range(rows[1] - rows[0])]
+    params.calibration_roi = copy.deepcopy(device.roi)
+    return params
+
+
+def _guard_cube_median(path: Path, source_data_type: str, guard_params):
+    """(lines, samples) median over the guard rows."""
+    guard = _build_cube(path, source_data_type, guard_params)
     return np.median(guard.data.astype(np.float32), axis=2)
 
 
-def subtract_stray_light(hsi, source_path: Path, dark_path: Path, build_params, spectral_geometry):
-    """Remove the scattered-light floor measured on the guard rows of every line."""
-    import numpy as np
-    from scipy.ndimage import uniform_filter1d
+def subtract_stray_light(
+    hsi,
+    source_path: Path,
+    source_data_type: str,
+    build_params,
+    spectral_geometry,
+    *,
+    dark_path: Path | None = None,
+    dark_native=None,
+):
+    """Remove the scattered-light floor measured on the guard rows of every line.
 
+    The dark floor on the same rows comes from the dark recording or, for a
+    saved dark-current profile, from its native mean frame.
+    """
     rows = stray_guard_rows(spectral_geometry)
     if rows is None:
         return None
-    stray = _guard_cube_median(source_path, build_params, rows)
-    dark_floor = _guard_cube_median(prefer_frames_folder(dark_path), build_params, rows).mean(axis=0)
+    guard_params = _guard_build_params(build_params, rows)
+    stray = _guard_cube_median(source_path, source_data_type, guard_params)
+    if dark_path is not None:
+        dark_source = prefer_frames_folder(Path(dark_path))
+        dark_params = _reference_build_params(dark_source, guard_params)
+        dark_floor = _guard_cube_median(dark_source, _detect_source_data_type(dark_source), dark_params).mean(axis=0)
+    elif dark_native is not None:
+        guard_frame = preprocess_frame(np.asarray(dark_native), guard_params.hyper_device_params)
+        dark_floor = np.median(guard_frame.astype(np.float32), axis=1)
+    else:
+        return None
     stray = uniform_filter1d(np.clip(stray - dark_floor[None, :], 0, None), STRAY_SMOOTH_SAMPLES, axis=1)
     if stray.shape != hsi.data.shape[:2]:
         return None
@@ -237,8 +352,6 @@ def _scene_ratio(data, dark):
     Each line is normalized by its own bright level first, so a lamp that
     lights the start of the pass less than its middle does not hide the panel.
     """
-    import numpy as np
-
     step = max(1, data.shape[2] // 32)
     brightness = data[:, :, ::step].astype(np.float32).mean(axis=2)
     brightness -= dark[:, ::step].mean(axis=1)[None, :]
@@ -255,8 +368,6 @@ def scene_white_lines(data, dark):
     A line qualifies when nearly every sample is close to the panel level;
     lines near objects (edges, shadows) are dropped.
     """
-    from scipy.ndimage import binary_erosion
-
     white = (_scene_ratio(data, dark) > WHITE_LINE_RATIO).mean(axis=1) >= WHITE_LINE_FRACTION
     if WHITE_LINE_MARGIN:
         white = binary_erosion(white, iterations=WHITE_LINE_MARGIN, border_value=1)
@@ -264,8 +375,6 @@ def scene_white_lines(data, dark):
 
 
 def _poly_terms(u, v, degree: int):
-    import numpy as np
-
     return np.stack([u**i * v**j for i in range(degree + 1) for j in range(degree + 1 - i)], axis=-1)
 
 
@@ -280,9 +389,6 @@ def illumination_field(data, dark, lines_mask, *, degree: int = 4, groups: int =
     The map is 1 on the white-reference lines.
     Returns (band centers, fields, rms of the fit on PTFE pixels).
     """
-    import numpy as np
-    from scipy.ndimage import binary_erosion
-
     lines, samples, bands = data.shape
     panel = _scene_ratio(data, dark) > WHITE_LINE_RATIO
     panel = binary_erosion(panel, iterations=WHITE_LINE_MARGIN, border_value=1)
@@ -325,8 +431,6 @@ def illumination_field(data, dark, lines_mask, *, degree: int = 4, groups: int =
 
 def _field_for_bands(centers, fields, l0: int, l1: int, bands: int):
     """Linear interpolation of the band-group light maps onto every band (lines l0:l1)."""
-    import numpy as np
-
     index = np.arange(bands, dtype=np.float64)
     upper = np.clip(np.searchsorted(centers, index), 1, len(centers) - 1)
     lower = upper - 1
@@ -341,8 +445,6 @@ def _white_mean(data, lines_mask, dark=None, illumination=None):
     With ``illumination`` (centers, fields) each line is first scaled to the
     reference light level of the white lines.
     """
-    import numpy as np
-
     selected = np.flatnonzero(lines_mask)
     if illumination is None or dark is None:
         out = np.empty(data.shape[1:], dtype=np.float32)
@@ -364,8 +466,6 @@ def apply_reflectance(
 
     ``illumination`` = (band centers, light maps) from ``illumination_field``.
     """
-    import numpy as np
-
     denominator = white.astype(np.float32) - dark.astype(np.float32)
     weak = denominator < 1.0
     denominator = np.where(weak, np.inf, denominator)
@@ -386,8 +486,10 @@ def apply_reflectance(
 def _detect_source_data_type(source_path: Path) -> str:
     if source_path.is_dir():
         return "images"
-    if source_path.suffix.lower() in {".avi", ".mp4"}:
+    if source_path.suffix.lower() in {".avi", ".mp4", ".mkv"}:
         return "video"
+    if source_path.suffix.lower() == ".raw":
+        return "raw"
     raise ValueError(f"Unsupported HSI source path: {source_path}")
 
 
@@ -401,89 +503,6 @@ def _resolve_build_metadata(source_path: Path, explicit: Path | None) -> Path:
         f"Build metadata not found for {source_path}. "
         f"Expected {candidate}"
     )
-
-
-def _patch_envi_hdr_data_file(hdr_path: Path, data_filename: str) -> None:
-    lines = hdr_path.read_text(encoding="utf-8").splitlines()
-    updated: list[str] = []
-    found = False
-    for line in lines:
-        if line.lower().startswith("data file"):
-            updated.append(f"data file = {data_filename}")
-            found = True
-        else:
-            updated.append(line)
-    if not found:
-        updated.insert(1, f"data file = {data_filename}")
-    hdr_path.write_text("\n".join(updated) + "\n", encoding="utf-8")
-
-
-def _augment_envi_hdr_wavelengths(hdr_path: Path, wavelengths: list) -> None:
-    text = hdr_path.read_text(encoding="utf-8")
-    if "wavelength" in text.lower():
-        return
-    wls_s = ", ".join(str(value) for value in wavelengths)
-    if not text.endswith("\n"):
-        text += "\n"
-    text += f"wavelength units = nanometers\nwavelength = {{{wls_s}}}\n"
-    hdr_path.write_text(text, encoding="utf-8")
-
-
-_ENVI_DTYPE_CODES = {
-    "uint8": 1,
-    "int16": 2,
-    "int32": 3,
-    "float32": 4,
-    "float64": 5,
-    "uint16": 12,
-    "uint32": 13,
-    "int64": 14,
-    "uint64": 15,
-}
-
-
-def _write_tiff_hdr(hdr_path: Path, hsi, data_filename: str, reflectance_scale: float | None = None) -> None:
-    """Write an ENVI-style .hdr sidecar describing the saved TIFF cube.
-
-    The cube array is (lines, samples, bands) which maps to ENVI BIP order.
-    Replaces the library's default JSON metadata sidecar.
-    """
-    import numpy as np
-
-    data = hsi.data
-    lines, samples, bands = (int(data.shape[0]), int(data.shape[1]), int(data.shape[2]))
-    dtype_code = _ENVI_DTYPE_CODES.get(str(np.asarray(data).dtype), 4)
-    wavelengths = list(hsi.wavelengths or [])
-
-    out = [
-        "ENVI",
-        "description = {Scan-Capture HSI cube}",
-        f"data file = {data_filename}",
-        f"samples = {samples}",
-        f"lines = {lines}",
-        f"bands = {bands}",
-        "header offset = 0",
-        "file type = TIFF",
-        f"data type = {dtype_code}",
-        "interleave = bip",
-        "byte order = 0",
-    ]
-    if reflectance_scale:
-        out.append(f"reflectance scale factor = {reflectance_scale:g}")
-    if wavelengths:
-        wls_s = ", ".join(str(value) for value in wavelengths)
-        out.append("wavelength units = nanometers")
-        out.append(f"wavelength = {{{wls_s}}}")
-    hdr_path.write_text("\n".join(out) + "\n", encoding="utf-8")
-
-
-def _append_reflectance_scale(hdr_path: Path, scale: float | None) -> None:
-    """Record the uint16 reflectance scale in an ENVI header (value / factor = R)."""
-    if not scale:
-        return
-    text = hdr_path.read_text(encoding="utf-8")
-    if "reflectance scale factor" not in text:
-        hdr_path.write_text(text.rstrip("\n") + f"\nreflectance scale factor = {scale}\n", encoding="utf-8")
 
 
 def _hsi_info_from_cube(
@@ -507,85 +526,81 @@ def _hsi_info_from_cube(
     )
 
 
-def _save_hsi_cube(
-    hsi, output_path: Path, output_format: str, reflectance_scale: float | None = None
-) -> HsiInfo:
+def _save_hsi_cube(hsi, output_path: Path, output_format: str) -> HsiInfo:
+    """Save TIFF+.hdr or ENVI .dat+.hdr; a reflectance cube carries its scale
+    as ``reflectance_scale_factor`` in metadata, written to the header."""
     output_format = output_format.lower()
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-
     if output_format == "envi":
-        from hs import save_hsi
-
         base = output_path.with_suffix("") if output_path.suffix else output_path
-        dat_path = base.with_suffix(".dat")
-        if hsi.wavelengths:
-            hsi.metadata = dict(hsi.metadata or {})
-            hsi.metadata["wavelengths"] = list(hsi.wavelengths)
-        save_hsi(str(dat_path), hsi, metadata_ext="hdr")
-
-        hdr_path = Path(f"{dat_path.with_suffix('')}_metadata.hdr")
-        if not hdr_path.is_file():
-            raise RuntimeError(f"ENVI header was not created: {hdr_path}")
-
-        if hsi.wavelengths:
-            _augment_envi_hdr_wavelengths(hdr_path, list(hsi.wavelengths))
-        _append_reflectance_scale(hdr_path, reflectance_scale)
-
-        _patch_envi_hdr_data_file(hdr_path, dat_path.name)
-        # Keep legacy {stem}.hdr name for viewer/tools that expect it.
-        legacy_hdr = base.with_suffix(".hdr")
-        if legacy_hdr != hdr_path:
-            legacy_hdr.write_text(hdr_path.read_text(encoding="utf-8"), encoding="utf-8")
-            hdr_path = legacy_hdr
-
-        return _hsi_info_from_cube(
-            hsi,
-            hsi_id=base.name,
-            hsi_path=dat_path,
-            output_format="envi",
-            hdr_path=hdr_path,
-        )
-
-    tiff_path = output_path if output_path.suffix.lower() in {".tiff", ".tif"} else output_path.with_suffix(".tiff")
-    hsi.save(str(tiff_path))
-
-    # save_hsi() writes a "{stem}_metadata.json" sidecar; replace it with a
-    # proper ENVI-style .hdr describing the TIFF cube.
-    json_sidecar = tiff_path.with_name(f"{tiff_path.stem}_metadata.json")
-    try:
-        json_sidecar.unlink(missing_ok=True)
-    except Exception:
-        pass
-
-    hdr_path = tiff_path.with_suffix(".hdr")
-    _write_tiff_hdr(hdr_path, hsi, tiff_path.name, reflectance_scale)
-
+        path = base.with_suffix(".dat")
+    elif output_format == "tiff":
+        path = output_path if output_path.suffix.lower() in {".tiff", ".tif"} else output_path.with_suffix(".tiff")
+    else:
+        raise ValueError(f"Unsupported HSI output format: {output_format}")
+    data_path, hdr_path = save_cube(path, hsi)
     return _hsi_info_from_cube(
-        hsi,
-        hsi_id=tiff_path.stem,
-        hsi_path=tiff_path,
-        output_format="tiff",
-        hdr_path=hdr_path,
+        hsi, hsi_id=data_path.stem, hsi_path=data_path,
+        output_format=output_format, hdr_path=hdr_path,
     )
 
 
 class HSIBuilderAdapter:
+    def __init__(self, calibration_dir: Path | None = None, dark_current_dir: Path | None = None) -> None:
+        self.calibration_dir = calibration_dir
+        self.dark_current_dir = dark_current_dir
+
+    def _select_calibration(self, params: BuildParams, build_params, spectral_geometry):
+        """Apply the requested calibration; returns (build_params, spectral_geometry, profile).
+
+        * "default"/"recorded": the sidecar's own grid. A build-ROI override is
+          allowed only without a resampling grid, and relabels the bands from
+          the recording's laser calibration.
+        * a saved profile (reference-spectrum solver): replaces the grid; the
+          laser geometry no longer describes the kept rows, so stray-light
+          correction is off for that build.
+        """
+        if params.calibration_profile not in {"default", "recorded"}:
+            from services.calibration.geometry import profile_path, read_profile, validate_recorded_geometry
+
+            if self.calibration_dir is None:
+                raise ValueError("Каталог калибровок недоступен")
+            selected_dir = profile_path(self.calibration_dir, params.calibration_profile)
+            profile = read_profile(selected_dir)
+            if profile is None:
+                raise ValueError("Этот профиль не содержит рассчитанную спектральную сетку")
+            validate_recorded_geometry(profile, build_params.capture_settings)
+            if build_params.hyper_device_params.frame_orientation != "h":
+                raise ValueError("Калибровка по строкам Y требует горизонтальной ориентации записи")
+            selected = load_build_metadata(selected_dir / "build_params.json")
+            selected.capture_settings = build_params.capture_settings
+            selected.metadata = {
+                **build_params.metadata,
+                "hyper_device_params": selected.metadata["hyper_device_params"],
+                "calibration_profile": profile["name"],
+            }
+            if params.roi_y_start is not None or params.roi_y_end is not None:
+                raise ValueError("Сохранённая калибровка задаёт Y и сетку целиком. Уберите ручное переопределение Y.")
+            return selected, None, profile
+        if params.calibration_profile != "recorded":
+            if getattr(build_params.hyper_device_params, "spectral_sampling_rows", None) is not None:
+                if params.roi_y_start is not None or params.roi_y_end is not None:
+                    raise ValueError("Запись содержит спектральную сетку. Выберите «Из записи» или сохранённый профиль.")
+            _override_build_roi_y(build_params, params.roi_y_start, params.roi_y_end)
+            if params.roi_y_start is not None or params.roi_y_end is not None:
+                _relabel_bands(build_params, spectral_geometry)
+        return build_params, spectral_geometry, None
+
     def build(
         self,
         params: BuildParams,
         output_path: Path,
         on_progress: Callable[[float, str], None] | None = None,
     ) -> HsiInfo:
-        require_hs_library()
-        try:
-            from hs.build_hsi.builder_params import load_build_metadata
-        except ImportError as exc:
-            raise HsiLibraryNotAvailableError(
-                "fw_monitor_hs is not available. Install the wheel with Python 3.10: "
-                "pip install fw_monitor_hs-0.0.6-cp310-cp310-macosx_11_0_arm64.whl "
-                f"(import error: {exc})"
-            ) from exc
+        def progress(value: float, message: str) -> None:
+            if on_progress:
+                on_progress(value, message)
 
+        # 1. Source and build parameters.
         requested_source = Path(params.source_path)
         source_path = prefer_frames_folder(requested_source)
         metadata_path = _resolve_build_metadata(
@@ -595,50 +610,65 @@ class HSIBuilderAdapter:
         explicit_type = params.data_source if source_path == requested_source else None
         source_data_type = explicit_type or _detect_source_data_type(source_path)
         build_params = load_build_metadata(metadata_path)
-        _override_build_roi_y(build_params, params.roi_y_start, params.roi_y_end)
-        if params.roi_y_start is not None or params.roi_y_end is not None:
-            _relabel_bands(build_params, _spectral_geometry(metadata_path))
+        build_params, spectral_geometry, profile = self._select_calibration(
+            params, build_params, _spectral_geometry(build_params),
+        )
 
-        if on_progress:
-            on_progress(0.05, "loading source")
-
-        if on_progress:
-            on_progress(0.1, "building HSI")
-
+        # 2. Frames -> cube.
+        progress(0.05, "loading source")
+        progress(0.1, "building HSI")
         hsi = _build_cube(source_path, source_data_type, build_params)
 
-        stray_floor = None
-        if params.dark_current_path and params.stray_light_correction:
-            if on_progress:
-                on_progress(0.6, "stray light")
-            stray_floor = subtract_stray_light(
-                hsi,
-                source_path,
-                Path(params.dark_current_path),
-                build_params,
-                _spectral_geometry(metadata_path),
-            )
-        motion = trim_to_motion(hsi, metadata_path) if params.trim_to_motion else None
-
+        # 3. Dark level: (samples, bands) float32, not yet subtracted.
         dark = None
-        if params.dark_current_path:
-            if on_progress:
-                on_progress(0.7, "dark current")
-            dark = _reference_mean(Path(params.dark_current_path), build_params, kind="Dark-current")
+        dark_native = None
+        dark_path = Path(params.dark_current_path) if params.dark_current_path else None
+        if params.dark_current_profile is not None:
+            from services.dark_current.store import DarkCurrentStore
+
+            if self.dark_current_dir is None:
+                raise ValueError("Каталог профилей тёмного тока недоступен")
+            progress(0.6, "dark current")
+            dark_native, diagnostics = DarkCurrentStore(self.dark_current_dir).lookup(
+                params.dark_current_profile, build_params.capture_settings)
+            dark = preprocess_frame(dark_native, build_params.hyper_device_params).astype(np.float32)
+            if dark.shape != hsi.data.shape[1:]:
+                raise ValueError("Геометрия среднего тёмного кадра отличается от строки куба")
+            hsi.metadata["dark_current"] = diagnostics
+        elif dark_path is not None:
+            if not prefer_frames_folder(dark_path).exists():
+                raise FileNotFoundError(f"Dark-current source not found: {dark_path}")
+            if profile is not None:
+                from services.calibration.geometry import validate_recorded_geometry
+
+                dark_metadata = load_build_metadata(_resolve_build_metadata(prefer_frames_folder(dark_path), None))
+                validate_recorded_geometry(profile, dark_metadata.capture_settings)
+            progress(0.6, "dark current")
+            dark = _reference_mean(dark_path, build_params, kind="Dark-current", scan_dtype=hsi.data.dtype)
             _check_reference_shape(dark, hsi, "Dark-current")
 
+        # 4. Stray light, on the full pass (before the motion trim).
+        stray_floor = None
+        if dark is not None and params.stray_light_correction:
+            progress(0.65, "stray light")
+            stray_floor = subtract_stray_light(
+                hsi, source_path, source_data_type, build_params, spectral_geometry,
+                dark_path=dark_path if dark_native is None else None, dark_native=dark_native,
+            )
+
+        # 5. Slider scans: keep only the lines recorded while moving.
+        motion = trim_to_motion(hsi, metadata_path) if params.trim_to_motion else None
+
+        # 6. White reference -> reflectance, or plain dark subtraction.
         white = None
         white_lines = None
         illumination = None
         fit_rms = None
         if params.white_reference_path:
-            if on_progress:
-                on_progress(0.75, "white reference")
+            progress(0.75, "white reference")
             white = _reference_mean(Path(params.white_reference_path), build_params, kind="White-reference")
             _check_reference_shape(white, hsi, "White-reference")
         elif params.white_lines is not None or params.white_from_scene:
-            import numpy as np
-
             if params.white_lines is not None:
                 start, end = params.white_lines
                 mask = np.zeros(hsi.data.shape[0], dtype=bool)
@@ -653,8 +683,7 @@ class HSIBuilderAdapter:
                     "Оставьте полосу чистого PTFE по всей ширине линии в начале или конце прохода."
                 )
             if params.illumination_field and dark is not None:
-                if on_progress:
-                    on_progress(0.75, "illumination map")
+                progress(0.75, "illumination map")
                 centers, fields, fit_rms = illumination_field(hsi.data, dark, mask)
                 illumination = (centers, fields)
             white = _white_mean(hsi.data, mask, dark, illumination)
@@ -662,28 +691,20 @@ class HSIBuilderAdapter:
         if white is not None:
             if dark is None:
                 raise ValueError("Для коэффициента отражения нужен темновой кадр (запись с крышкой)")
-            if on_progress:
-                on_progress(0.8, "reflectance")
+            progress(0.8, "reflectance")
             apply_reflectance(
                 hsi, dark, white, panel_reflectance=params.white_reflectance, illumination=illumination
             )
+            hsi.metadata["reflectance_scale_factor"] = REFLECTANCE_SCALE
         elif dark is not None:
-            import numpy as np
+            progress(0.8, "subtracting dark current")
+            _subtract_dark(hsi, dark)
 
-            corrected = hsi.data.astype(np.float32) - dark[None]
-            if np.issubdtype(hsi.data.dtype, np.integer):
-                corrected = np.clip(corrected, 0, np.iinfo(hsi.data.dtype).max)
-            hsi.data = corrected.astype(hsi.data.dtype)
-
+        # 7. Increasing wavelength order, then save.
         _apply_band_order(hsi, build_params)
-
-        if on_progress:
-            on_progress(0.9, "saving HSI")
-
-        output_format = params.output_format or "tiff"
-        scale = REFLECTANCE_SCALE if white is not None else None
-        info = _save_hsi_cube(hsi, output_path, output_format, reflectance_scale=scale)
-        info.reflectance_scale_factor = scale
+        progress(0.9, "saving HSI")
+        info = _save_hsi_cube(hsi, output_path, params.output_format or "tiff")
+        info.reflectance_scale_factor = REFLECTANCE_SCALE if white is not None else None
         info.white_reference_lines = white_lines
         info.motion_frames = list(motion) if motion else None
         info.stray_light_floor = stray_floor
@@ -753,26 +774,40 @@ class _BuildJob:
     error: str | None = None
     result: HsiInfo | None = None
     thread: Thread | None = None
+    output_dir: Path | None = None
 
 
 @dataclass
 class HsiBuildService:
     hsi_dir: Path
     jobs_dir: Path
-    backend: str = "fw_monitor_hs"
+    backend: str = "native"
+    calibration_dir: Path | None = None
+    dark_current_dir: Path | None = None
     _jobs: dict[str, _BuildJob] = field(default_factory=dict)
     _lock: Lock = field(default_factory=Lock, repr=False)
 
     def _adapter(self) -> HSIBuilderAdapter:
         if self.backend in {"mock"}:
             return MockHSIBuilderAdapter()
-        return HSIBuilderAdapter()
+        return HSIBuilderAdapter(self.calibration_dir, self.dark_current_dir)
+
+    def has_active_jobs(self) -> bool:
+        with self._lock:
+            return any(job.status in {"queued", "running"} for job in self._jobs.values())
+
+    def wait_for_jobs(self) -> None:
+        with self._lock:
+            threads = [job.thread for job in self._jobs.values() if job.thread is not None]
+        for thread in threads:
+            thread.join()
 
     def start_build(self, params: BuildParams) -> str:
         job_id = f"build_{uuid.uuid4().hex[:12]}"
         job = _BuildJob(job_id=job_id, params=params)
         job.thread = Thread(target=self._run_build, args=(job,), daemon=True)
         with self._lock:
+            job.output_dir = self.hsi_dir
             self._jobs[job_id] = job
         self._persist_job(job)
         job.thread.start()
@@ -802,32 +837,26 @@ class HsiBuildService:
         return job.result
 
     def list_calibration_profiles(self, calibration_dir: Path) -> list[dict]:
-        profiles = []
-        if not calibration_dir.is_dir():
-            return profiles
-        for profile_dir in sorted(calibration_dir.iterdir()):
-            # "stage" holds slider velocity profiles (StageProfileStore), not a calibration.
-            if not profile_dir.is_dir() or profile_dir.name == "stage":
-                continue
-            profile_json = profile_dir / "profile.json"
-            if profile_json.is_file():
-                with profile_json.open(encoding="utf-8") as file:
-                    info = json.load(file)
-            else:
-                info = {"name": profile_dir.name}
-            spectral = load_spectral_calibration(profile_dir)
+        """Saved profiles; a laser calibration in a profile is listed under "spectral"."""
+        from services.calibration.profiles import list_profiles
+
+        profiles = list_profiles(calibration_dir)
+        for profile in profiles:
+            spectral = load_spectral_calibration(Path(calibration_dir) / profile["name"])
             if spectral is not None:
-                info["spectral"] = spectral.to_dict()
-            profiles.append(info)
+                profile["spectral"] = spectral.to_dict()
         return profiles
 
     def _run_build(self, job: _BuildJob) -> None:
-        output_name = job.params.output_name or job.job_id
+        source = Path(job.params.source_path)
+        source_name = source.name.removesuffix("_frames") if source.name.endswith("_frames") else source.stem
+        output_name = job.params.output_name or source_name
         output_format = job.params.output_format or "tiff"
+        output_dir = job.output_dir or self.hsi_dir
         if output_format == "envi":
-            output_path = self.hsi_dir / output_name
+            output_path = output_dir / output_name
         else:
-            output_path = self.hsi_dir / f"{output_name}.tiff"
+            output_path = output_dir / f"{output_name}.tiff"
 
         def on_progress(progress: float, message: str) -> None:
             with self._lock:
@@ -860,6 +889,7 @@ class HsiBuildService:
             "stage": job.stage,
             "message": job.message,
             "error": job.error,
+            "output_dir": str(job.output_dir) if job.output_dir else None,
             "params": job.params.model_dump(),
             "result": job.result.model_dump() if job.result else None,
             "updated_at": datetime.now(timezone.utc).isoformat(),
@@ -876,6 +906,7 @@ class HsiBuildService:
             data = json.load(file)
         params = BuildParams.model_validate(data["params"])
         job = _BuildJob(job_id=job_id, params=params, status=data.get("status", "unknown"))
+        job.output_dir = Path(data["output_dir"]) if data.get("output_dir") else None
         job.progress = float(data.get("progress", 0))
         job.stage = data.get("stage")
         job.message = data.get("message")

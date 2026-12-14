@@ -6,14 +6,21 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
 from shared.paths import HSI_DIR, RECORDINGS_DIR
+from tis_camera.raw_stream import read_raw_metadata
 
 router = APIRouter()
 
 
-def _safe_data_path(path: str) -> Path:
+def _output_dirs(request: Request | None) -> tuple[Path, Path]:
+    settings = getattr(request.app.state, "output_settings", None) if request else None
+    return (settings.recordings_dir, settings.hsi_dir) if settings else (RECORDINGS_DIR, HSI_DIR)
+
+
+def _safe_data_path(path: str, request: Request | None = None) -> Path:
     candidate = Path(path).resolve()
     data_root = RECORDINGS_DIR.parent.resolve()
-    if not str(candidate).startswith(str(data_root)):
+    roots = (data_root, *_output_dirs(request))
+    if not any(candidate.is_relative_to(root.resolve()) for root in roots):
         raise HTTPException(status_code=400, detail="Path outside data directory")
     if not candidate.exists():
         raise HTTPException(status_code=404, detail="File not found")
@@ -22,11 +29,23 @@ def _safe_data_path(path: str) -> Path:
 
 @router.get("/recordings")
 def list_recording_files(request: Request):
-    recordings_dir: Path = RECORDINGS_DIR
+    recordings_dir, _ = _output_dirs(request)
     files = []
     if recordings_dir.is_dir():
         for path in sorted(recordings_dir.iterdir()):
-            if path.suffix.lower() in {".avi", ".mp4"} or path.name.endswith("_frames"):
+            suffix = path.suffix.lower()
+            is_raw = suffix == ".raw"
+            is_mkv = suffix == ".mkv" and path.is_file() and path.stat().st_size > 0
+            if is_raw:
+                try:
+                    read_raw_metadata(path)
+                except (OSError, ValueError):
+                    continue
+            if is_raw or is_mkv:
+                # The capture publishes its build parameters after closing the recording.
+                if not path.with_name(f"{path.stem}_build_params.json").is_file():
+                    continue
+            if is_raw or is_mkv or suffix in {".avi", ".mp4"} or path.name.endswith("_frames"):
                 files.append(
                     {
                         "name": path.name,
@@ -38,13 +57,14 @@ def list_recording_files(request: Request):
 
 
 @router.get("/hsi")
-def list_hsi_files():
+def list_hsi_files(request: Request):
+    _, hsi_dir = _output_dirs(request)
     files = []
     seen_ids: set[str] = set()
-    if not HSI_DIR.is_dir():
+    if not hsi_dir.is_dir():
         return {"files": files}
 
-    for path in sorted(HSI_DIR.iterdir()):
+    for path in sorted(hsi_dir.iterdir()):
         if not path.is_file():
             continue
 
@@ -82,6 +102,6 @@ def list_hsi_files():
 
 
 @router.get("/download")
-def download_file(path: str):
-    file_path = _safe_data_path(path)
+def download_file(path: str, request: Request):
+    file_path = _safe_data_path(path, request)
     return FileResponse(file_path, filename=file_path.name)

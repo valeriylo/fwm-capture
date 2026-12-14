@@ -1,0 +1,26 @@
+[Unit]
+Description=CSBS restricted Wi-Fi mode control
+After=NetworkManager.service
+Wants=NetworkManager.service
+
+[Service]
+Type=simple
+User=root
+Group=@GROUP@
+ExecStart=/usr/bin/python3 /usr/local/lib/csbs/network_helper.py
+RuntimeDirectory=csbs-network
+RuntimeDirectoryMode=0750
+StateDirectory=csbs-network
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/etc/NetworkManager/system-connections
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET
+
+[Install]
+WantedBy=multi-user.target

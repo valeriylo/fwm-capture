@@ -1,0 +1,85 @@
+{
+  "job_id": "exposure_7a67fdeff3214acaa547804a7bc66269",
+  "status": "failed",
+  "phase": "failed",
+  "pass_index": 1,
+  "direction": "right",
+  "speed": 6,
+  "progress_deg": 41.3,
+  "passes": [],
+  "error": "Нет свежего положения Zyfon или изменился наклон",
+  "request": {
+    "scan": {
+      "direction": "right",
+      "speed": 1,
+      "angle_deg": 40.0,
+      "center_h": 117.9
+    },
+    "mode": "2048x1536@60",
+    "pixel_format": "mono8",
+    "binning": {
+      "horizontal": 2,
+      "vertical": 2
+    },
+    "roi": null,
+    "exposure_us": 138309.0,
+    "gain_db": 15.0,
+    "gain_min_db": 0.0,
+    "gain_max_db": 15.0,
+    "y_start": 522,
+    "y_end": 638,
+    "max_exposure_us": 500000.0
+  },
+  "original": {
+    "exposure_us": 138309.0,
+    "gain_db": 15.0
+  },
+  "recommended": null,
+  "recommended_pass_index": null,
+  "brightness_method": "roi_absolute_max",
+  "fallback_used": false,
+  "verified": false,
+  "left_h": 97.9,
+  "right_h": 137.9,
+  "camera_serial": "02524135",
+  "report_path": "/Users/mac/Desktop/CSBS/data/exposure_scans/exposure_7a67fdeff3214acaa547804a7bc66269.json",
+  "restored": true,
+  "head_actions": [
+    {
+      "kind": "scan_left",
+      "value": 400,
+      "result": {
+        "reason": "0",
+        "stop_confirmed": "1",
+        "head_off_confirmed": "0",
+        "reached": "1",
+        "requested_tenths": "400",
+        "travel_tenths": "409",
+        "start_H_raw": "2850",
+        "H_raw": "2005",
+        "V_raw": "2689",
+        "elapsed_ms": "2392",
+        "startup_retries": "1",
+        "failed_start": {
+          "reason": "4",
+          "stop_confirmed": "1",
+          "head_off_confirmed": "0",
+          "reached": "0",
+          "requested_tenths": "400",
+          "travel_tenths": "0",
+          "start_H_raw": "2850",
+          "H_raw": "2850",
+          "V_raw": "2689",
+          "elapsed_ms": "3273"
+        }
+      },
+      "error": null
+    }
+  ],
+  "target_fraction": 0.85,
+  "warnings": [
+    "Проверка яркости на H6 не подтверждает отсутствие смаза на рабочей скорости.",
+    "Стартовая команда Zyfon была повторена после подтверждённой остановки: головка не начинала движение."
+  ],
+  "exposure_cap_us": 500000.0
+}

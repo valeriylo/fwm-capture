@@ -1,41 +1,64 @@
-# Runtime data (see docs/DATA_MODELS.md)
+# Runtime recordings, cubes and exports
 data/recordings/*
 data/hsi/*
 data/exports/*
 data/jobs/*
-# Per-machine rig memory (camera serial, BLE identifier, slider A/B)
-data/settings/
+data/dark_current/*
+data/exposure_scans/*
 !data/**/.gitkeep
+# Per-machine rig memory (camera serial, BLE identifier, slider A/B) and
+# desktop launcher runtime files
+data/settings/
+data/.desktop-port
+data/.desktop.lock
 
-# Python
+# User calibration profiles and imported references; keep the source template.
+# Slider profiles (data/calibration/stage/) are per machine as well.
+data/calibration/*
+!data/calibration/default/
+!data/calibration/default_1x1/
+!data/calibration/default_2x2/
+data/calibration/default/coefficients/*
+!data/calibration/default/coefficients/.gitkeep
+
+# Python environments and caches
 .venv/
+.venv-*/
+venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .mypy_cache/
+.ruff_cache/
 *.egg-info/
+.coverage
+.coverage.*
+htmlcov/
 
-# Config & secrets
+# Config and secrets
 config/settings.yaml
 .env
+.env.*
+!.env.example
 
-# Frontend
-frontend/node_modules/
+# Frontend dependencies and generated output
+node_modules/
 frontend/dist/
+*.tsbuildinfo
 
-# IDE & OS
+# Desktop packages, SDK caches and test/build diagnostics
+/build/
+/dist/
+*.whl
+Scan-Capture-Restart.exe
+
+# Local service runtime and scratch output
+.run/
+logs/
+result_hsi_metadata.hdr
+
+# IDE and OS files
 .idea/
 .vscode/
 .DS_Store
 Thumbs.db
-
-# Local service runtime
-.run/
-logs/
-
-# PyInstaller launcher build artifacts
-build/restart-exe/
-Scan-Capture-Restart.exe
-
-# Local scratch / capture artifacts at repo root
-result_hsi_metadata.hdr

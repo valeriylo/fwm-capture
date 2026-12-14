@@ -7,11 +7,25 @@ from shared.schemas.recording import RecordingConfig, RecordingStatus
 router = APIRouter()
 
 
+@router.get("/next-name")
+async def next_recording_name(request: Request):
+    try:
+        name = await request.app.state.capture_service.suggest_recording_name()
+    except OSError as exc:
+        raise HTTPException(status_code=503, detail="Не удалось подобрать свободное имя записи") from exc
+    return {"output_name": name}
+
+
 @router.post("/start", status_code=status.HTTP_202_ACCEPTED, response_model=RecordingStatus)
 async def start_recording(request: Request, config: RecordingConfig) -> RecordingStatus:
     service = request.app.state.capture_service
     try:
+        output = getattr(request.app.state, "output_settings", None)
+        if output is not None:
+            output.validate_current()
         return await service.start_recording(config)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception as exc:

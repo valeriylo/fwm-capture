@@ -19,6 +19,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
 import type { SliderDevice, SliderStatus } from '../types/api'
+import { ZifonConnection } from '../components/ZifonConnection'
 
 // Coordinate units per second (≈ speed command); ≈0.000375 mm per unit, max 74800.
 const JOG_SPEEDS = [
@@ -216,6 +217,11 @@ export function ConnectionPage() {
   return (
     <Stack spacing={3}>
       <Typography variant="h5">Подключение оборудования</Typography>
+      {cameraStatus?.dark_current_active && (
+        <Alert severity="info">
+          Камера снимает тёмный ток. Перед отключением завершите или отмените съёмку на вкладке «Темновые токи».
+        </Alert>
+      )}
 
       <Card>
         <CardContent>
@@ -232,7 +238,7 @@ export function ConnectionPage() {
           {cameraError && <Alert severity="error" sx={{ mb: 2 }}>{cameraError}</Alert>}
 
           {cameraConnected && cameraStatus && (
-            <Box sx={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 1, mb: 2 }}>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: '140px minmax(0, 1fr)' }, gap: 1, mb: 2 }}>
               <Typography color="text.secondary">Модель</Typography>
               <Typography>{cameraStatus.model}</Typography>
               <Typography color="text.secondary">Serial</Typography>
@@ -263,7 +269,7 @@ export function ConnectionPage() {
             />
           )}
 
-          <Stack direction="row" spacing={2}>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <Button
               variant="contained"
               onClick={() => connectCamera.mutate()}
@@ -274,7 +280,7 @@ export function ConnectionPage() {
             <Button
               variant="outlined"
               onClick={() => disconnectCamera.mutate()}
-              disabled={!cameraConnected || disconnectCamera.isPending}
+              disabled={!cameraConnected || !!cameraStatus?.dark_current_active || disconnectCamera.isPending}
             >
               Отключить
             </Button>
@@ -405,6 +411,8 @@ export function ConnectionPage() {
           )}
         </CardContent>
       </Card>
+
+      <ZifonConnection />
     </Stack>
   )
 }

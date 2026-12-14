@@ -1,15 +1,17 @@
 from __future__ import annotations
 
+import math
 import queue
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 from typing import Callable
 
 from .binning import SensorBinning
 from .modes import CaptureMode
 from .roi import SensorRoi
+from .recording_diagnostics import RecordDiagnostics
 from .scan_output import finalize_scan_capture_output
 from .scan_settings import ScanCaptureSettings
 from .video_writer import VideoCaptureResult, create_scan_video_writer
@@ -108,17 +110,18 @@ def apply_capture_settings(
     out_offset_x = _set_integer_feature(device, "OffsetX", out_offset_x)
     out_offset_y = _set_integer_feature(device, "OffsetY", out_offset_y)
 
-    # The valid frame-rate range depends on the ROI/binning just applied; an
-    # out-of-range value used to be rejected silently, leaving the old rate.
-    try:
-        fps_min, fps_max = device.get_float_feature_bounds("AcquisitionFrameRate")
-        fps = min(max(float(mode.fps), float(fps_min)), float(fps_max))
-        device.set_float_feature_value("AcquisitionFrameRate", fps)
-    except Exception:
-        pass
-
     _set_auto_off(device, "ExposureAuto")
     device.set_float_feature_value("ExposureTime", float(exposure_us))
+    # Apply the new exposure before requesting a faster cadence: the old long
+    # exposure can otherwise reject the FPS change and leave the camera slow.
+    target_fps = float(mode.fps)
+    try:
+        minimum, maximum = map(float, device.get_float_feature_bounds("AcquisitionFrameRate"))
+        if math.isfinite(minimum) and math.isfinite(maximum) and 0 < minimum <= maximum:
+            target_fps = max(minimum, min(maximum, target_fps))
+    except Exception:
+        pass  # Native collection also requires confirmed bounds/readback.
+    device.set_float_feature_value("AcquisitionFrameRate", target_fps)
 
     if gain_db is not None:
         _set_auto_off(device, "GainAuto")
@@ -184,6 +187,9 @@ class _QueuedFrame:
     width: int
     height: int
     pitch: int
+    frame_number: int | None
+    timestamp_ns: int | None
+    captured_at_ns: int
 
 
 def _max_resolution_mode(device) -> CaptureMode:
@@ -199,6 +205,49 @@ def _max_resolution_mode(device) -> CaptureMode:
     return CaptureMode(width=int(width_max), height=int(height_max), fps=fps)
 
 
+_SCAN_QUEUE_MEMORY_BYTES = 128 * 1024 * 1024
+_SCAN_QUEUE_MAX_FRAMES = 32
+
+
+def _read_acquisition_frame_rate(camera, device) -> float | None:
+    for read in (lambda: camera.get_frame_rate(),
+                 lambda: device.get_float_feature_value("AcquisitionFrameRate")):
+        try:
+            value = float(read())
+            if math.isfinite(value) and value > 0:
+                return value
+        except Exception:
+            pass
+    return None
+
+
+def _buffer_identity(buffer, getter: str) -> int | None:
+    try:
+        value = int(getattr(buffer, getter)())
+        # Aravis reports frame ID 0 on error; zero timestamps cannot establish
+        # a camera clock either. Preserve unknown values as None.
+        return value if 0 < value < (1 << 64) - 1 else None
+    except Exception:
+        return None
+
+
+def _stream_statistics(stream) -> tuple[dict, dict]:
+    names = ("completed_buffers", "failures", "underruns")
+    try:
+        values = stream.get_statistics()
+        native = {name: int(value) for name, value in zip(names, values)}
+        if len(native) != 3 or any(value < 0 for value in native.values()):
+            raise ValueError("Invalid Aravis stream statistics")
+    except Exception:
+        native = {name: None for name in names}
+    return native, {
+        "delivered": native["completed_buffers"],
+        "transmission_errors": native["failures"],
+        "underruns": native["underruns"],
+        "ignored": None,
+    }
+
+
 def run_scan_capture(
     camera,
     device,
@@ -211,6 +260,8 @@ def run_scan_capture(
     camera_lock=None,
     on_stage: Callable[[str], None] | None = None,
     on_frame_captured: Callable[[float, int | None], None] | None = None,
+    on_diagnostics: Callable[[dict], None] | None = None,
+    camera_serial: str | None = None,
 ) -> tuple[VideoCaptureResult, Path]:
     from gi.repository import Aravis
 
@@ -220,135 +271,285 @@ def run_scan_capture(
         with camera_lock:
             return func()
 
+    observed_settings = {}
     active_mode = with_camera_lock(lambda: mode or _max_resolution_mode(device))
-    frame_queue: queue.Queue[_QueuedFrame | None] = queue.Queue(maxsize=32)
-    stream = None
-
-    def configure_stream() -> SensorRoi:
-        nonlocal stream
-        try:
-            camera.stop_acquisition()
-        except Exception:
-            pass
-        if stream is not None:
-            stream = None
-
-        applied_roi = apply_capture_settings(
-            camera,
-            device,
-            active_mode,
-            settings.exposure_us,
-            settings.pixel_format,
-            roi=settings.roi,
-            gain_db=settings.gain_db,
-            binning=settings.binning,
-        )
-
-        payload = int(camera.get_payload())
-        stream = camera.create_stream(None, None)
-        for _ in range(16):
-            stream.push_buffer(Aravis.Buffer.new_allocate(payload))
-        camera.start_acquisition()
-        return applied_roi
-
-    applied_roi = with_camera_lock(configure_stream)
-    snap_timeout_us = _snap_timeout_us(active_mode.fps, settings.exposure_us)
-
-    writer = create_scan_video_writer(
-        Path(output_path),
-        width=applied_roi.width,
-        height=applied_roi.height,
-        fps=active_mode.fps,
-        pixel_format=settings.pixel_format,
+    recording_format = settings.recording_format
+    if recording_format not in {"raw", "avi", "mkv"}:
+        raise ValueError("recording_format must be 'raw', 'avi', or 'mkv'")
+    bits = 16 if _pixel_format_string(settings.pixel_format) == "Mono16" else 8
+    diagnostics = RecordDiagnostics(
+        backend="aravis", acquisition="stream", requested_fps=active_mode.fps,
+        actual_fps=None, recording_format=recording_format, queue_capacity=0,
+        native_pool_size=0, frame_bytes=0,
     )
+    diagnostics.update(stream_statistics=dict(delivered=None, transmission_errors=None, underruns=None, ignored=None))
+    stream = None
+    writer = None
+    writer_thread = None
+    frame_queue: queue.Queue[_QueuedFrame] = queue.Queue(maxsize=1)
+    producer_done = Event()
+    failure_lock = Lock()
+    errors: list[BaseException] = []
+    frame_count = accepted_frames = invalid_buffers = pop_errors = 0
+    acquisition_attempted = False
+    configured_frame_bytes = 0
 
-    started_at = time.monotonic()
-    frame_count = 0
-    writer_error: list[BaseException] = []
+    def failed() -> bool:
+        with failure_lock:
+            return bool(errors)
+
+    def fail(exc: BaseException) -> None:
+        with failure_lock:
+            if not errors:
+                errors.append(exc)
+        stop_event.set()
+
+    def warn(message: str) -> None:
+        warnings = diagnostics.snapshot()["warnings"]
+        if message not in warnings:
+            diagnostics.update(warnings=[*warnings, message])
+
+    def notify(snapshot: dict | None = None) -> None:
+        if on_diagnostics is not None:
+            try:
+                on_diagnostics(snapshot if snapshot is not None else diagnostics.snapshot())
+            except Exception as exc:
+                diagnostics.update(diagnostics_callback_error=str(exc))
+
+    def sample_diagnostics() -> None:
+        native, standard = with_camera_lock(lambda: _stream_statistics(stream))
+        diagnostics.update(stream_statistics=standard, native_stream_statistics=native,
+                           invalid_buffers=invalid_buffers, stream_pop_errors=pop_errors)
+        if any(standard[name] for name in ("transmission_errors", "underruns")) or invalid_buffers or pop_errors:
+            warn("Aravis сообщает ошибки передачи или пропуски; проверьте счётчики и номера кадров.")
+        if diagnostics.snapshot()["frame_number_gaps"]:
+            warn("В последовательности номеров кадров камеры обнаружены пропуски.")
+        notify()
 
     def writer_worker() -> None:
         nonlocal frame_count
-        try:
-            while True:
-                payload = frame_queue.get()
-                try:
-                    if payload is None:
-                        return
+        while not producer_done.is_set() or not frame_queue.empty():
+            try:
+                payload = frame_queue.get(timeout=0.05)
+            except queue.Empty:
+                continue
+            frame_written = False
+            try:
+                diagnostics.queued(frame_queue.qsize())
+                if failed():
+                    diagnostics.dropped(reason="aborted_recording")
+                    continue
+                started = time.monotonic()
+                if recording_format in {"raw", "mkv"} or settings.keep_frame_timestamps:
                     writer.write_frame_raw(
-                        payload.data,
-                        payload.width,
-                        payload.height,
-                        payload.pitch,
+                        payload.data, payload.width, payload.height, payload.pitch,
+                        frame_number=payload.frame_number, timestamp_ns=payload.timestamp_ns,
+                        captured_at_ns=payload.captured_at_ns,
                     )
-                    frame_count += 1
-                    if on_frame:
-                        on_frame(frame_count)
-                finally:
-                    frame_queue.task_done()
-        except BaseException as exc:
-            writer_error.append(exc)
-
-    writer_thread = Thread(target=writer_worker, name="aravis-video-writer", daemon=True)
-    writer_thread.start()
+                else:
+                    writer.write_frame_raw(payload.data, payload.width, payload.height, payload.pitch)
+                frame_written = True
+                diagnostics.written(time.monotonic() - started)
+                actual_format = "png" if getattr(writer, "_png_dir", None) is not None else recording_format
+                diagnostics.update(actual_format=actual_format, actual_codec="RAW" if recording_format == "raw" else getattr(writer, "_codec_fourcc", None))
+                frame_count += 1
+                if on_frame:
+                    on_frame(frame_count)
+            except BaseException as exc:
+                if not frame_written:
+                    diagnostics.dropped(reason="writer_error")
+                fail(exc)
+            finally:
+                frame_queue.task_done()
+                # Do not retain the last processed full frame while waiting for
+                # the next one; the queue and two transient copies are budgeted.
+                del payload
 
     try:
+        def configure_stream() -> SensorRoi:
+            nonlocal stream, configured_frame_bytes
+            applied = apply_capture_settings(
+                camera, device, active_mode, settings.exposure_us, settings.pixel_format,
+                roi=settings.roi, gain_db=settings.gain_db, binning=settings.binning,
+            )
+            for feature, key in (("ExposureTime", "exposure_us"), ("Gain", "gain_db")):
+                try:
+                    value = float(device.get_float_feature_value(feature))
+                    if math.isfinite(value) and (value > 0 if key == "exposure_us" else value >= 0):
+                        observed_settings[key] = value
+                except Exception:
+                    pass
+            from services.calibration.geometry import validate_capture_geometry
+
+            validate_capture_geometry(calibration_dir, applied, settings.binning)
+            payload = int(camera.get_payload())
+            if payload <= 0:
+                raise RuntimeError("Aravis camera reported an invalid payload size")
+            # Aravis returns a native buffer immediately after making one bytes
+            # copy. Reserve one producer and one worker copy outside the queue.
+            configured_frame_bytes = payload
+            budget_frames = _SCAN_QUEUE_MEMORY_BYTES // payload - 2
+            native_pool = min(16, budget_frames - 2)
+            queue_capacity = min(_SCAN_QUEUE_MAX_FRAMES, budget_frames - native_pool)
+            if native_pool < 2 or queue_capacity < 1:
+                raise RuntimeError("Aravis recording geometry exceeds the 128 MiB buffer budget; reduce camera ROI or increase binning")
+            frame_queue.maxsize = queue_capacity
+            diagnostics.update(queue_capacity=queue_capacity, native_pool_size=native_pool,
+                               frame_bytes=payload, native_pool_bytes=payload * native_pool,
+                               transient_frame_reserve=2,
+                               queue_memory_limit_bytes=_SCAN_QUEUE_MEMORY_BYTES)
+            stream = camera.create_stream(None, None)
+            for _ in range(native_pool):
+                stream.push_buffer(Aravis.Buffer.new_allocate(payload))
+            return applied
+
+        applied_roi = with_camera_lock(configure_stream)
+        actual_fps = with_camera_lock(lambda: _read_acquisition_frame_rate(camera, device))
+        diagnostics.update(actual_fps=actual_fps, actual_format=None)
+        if actual_fps is None:
+            warn("Не удалось вычитать AcquisitionFrameRate; частота измеряется по доставке кадров.")
+        fps = actual_fps if actual_fps is not None else active_mode.fps
+        if recording_format == "raw":
+            from .raw_stream import RawStreamWriter
+
+            writer = RawStreamWriter(Path(output_path).with_suffix(".raw"), applied_roi.width,
+                                     applied_roi.height, bits, fps, settings.exposure_us)
+            diagnostics.update(actual_format="raw", actual_codec="RAW")
+        elif recording_format == "mkv":
+            from .mkv import MkvWriter
+
+            writer = MkvWriter(Path(output_path), applied_roi.width, applied_roi.height, bits, fps,
+                               settings.exposure_us, keep_frame_metadata=settings.keep_frame_timestamps)
+        else:
+            writer = create_scan_video_writer(Path(output_path), applied_roi.width,
+                                              applied_roi.height, fps, pixel_format=settings.pixel_format)
+            if settings.keep_frame_timestamps:
+                from .avi import TimestampedAviWriter
+
+                writer = TimestampedAviWriter(writer, Path(output_path))
+        writer_thread = Thread(target=writer_worker, name="aravis-recording-writer", daemon=False)
+        writer_thread.start()
+        diagnostics.start_capture()
+        started_at = time.monotonic()
+        acquisition_attempted = True
+        with_camera_lock(camera.start_acquisition)
+        snap_timeout_us = min(250_000, _snap_timeout_us(fps, settings.exposure_us))
+        next_diagnostics = 0.0
         while not stop_event.is_set():
-            if writer_error:
-                raise writer_error[0]
-            if settings.max_duration_s is not None and (time.monotonic() - started_at) >= settings.max_duration_s:
+            now = time.monotonic()
+            if settings.max_duration_s is not None and now - started_at >= settings.max_duration_s:
                 stop_event.set()
                 break
-            if settings.max_frames is not None and frame_count >= settings.max_frames:
-                stop_event.set()
-                break
-
+            if now >= next_diagnostics:
+                sample_diagnostics()
+                next_diagnostics = now + 0.25
             try:
-                buffer = with_camera_lock(
-                    lambda: stream.timeout_pop_buffer(snap_timeout_us) if stream is not None else None
-                )
+                buffer = with_camera_lock(lambda: stream.timeout_pop_buffer(snap_timeout_us))
             except Exception:
-                if stop_event.is_set():
-                    break
+                pop_errors += 1
+                stop_event.wait(0.01)
                 continue
-
             if buffer is None:
                 continue
-
             try:
-                frame = _buffer_frame_payload(buffer)
-                if frame is not None and on_frame_captured is not None:
+                try:
+                    frame = _buffer_frame_payload(buffer)
+                except Exception:
+                    invalid_buffers += 1
+                    continue
+                if frame is None:
+                    invalid_buffers += 1
+                    continue
+                data, width, height, pitch = frame
+                number = _buffer_identity(buffer, "get_frame_id")
+                timestamp = _buffer_identity(buffer, "get_timestamp")
+                captured_at = time.monotonic_ns()
+                diagnostics.delivered(number, timestamp, captured_at)
+                if on_frame_captured is not None:
+                    # Host arrival time + frame id: maps slider motion onto frames.
                     on_frame_captured(*buffer_capture_time(buffer))
-                if frame is not None:
-                    data, width, height, pitch = frame
-                    frame_queue.put(
-                        _QueuedFrame(data=data, width=width, height=height, pitch=pitch),
-                        timeout=5.0,
-                    )
+                # The negotiated payload budgets every queued native copy. Do
+                # not let a changed payload silently exceed the memory limit.
+                if len(data) > configured_frame_bytes:
+                    raise RuntimeError("Aravis payload grew beyond the recording buffer budget")
+                try:
+                    frame_queue.put_nowait(_QueuedFrame(data, width, height, pitch, number, timestamp, captured_at))
+                except queue.Full:
+                    diagnostics.dropped(reason="io_queue_full")
+                    raise RuntimeError("Aravis recording IO queue overflow: recording is incomplete")
+                accepted_frames += 1
+                diagnostics.queued(frame_queue.qsize())
+                if settings.max_frames is not None and accepted_frames >= settings.max_frames:
+                    stop_event.set()
             finally:
                 with_camera_lock(lambda: stream.push_buffer(buffer))
+                frame = data = None
+    except BaseException as exc:
+        fail(exc)
     finally:
         stop_event.set()
-        try:
-            with_camera_lock(camera.stop_acquisition)
-        except Exception:
-            pass
-        frame_queue.put(None)
-        writer_thread.join(timeout=120)
-        if writer_error:
-            raise writer_error[0]
+        if acquisition_attempted:
+            try:
+                with_camera_lock(camera.stop_acquisition)
+            except BaseException as exc:
+                fail(exc)
+        diagnostics.end_capture()
+        if writer_thread is not None and writer_thread.ident is not None and on_stage is not None:
+            try:
+                on_stage("processing")
+            except BaseException as exc:
+                fail(exc)
+        notify()
+        drain_started = time.monotonic()
+        producer_done.set()
+        if writer_thread is not None and writer_thread.ident is not None:
+            writer_thread.join()
+        diagnostics.queued(0)
+        diagnostics.update(drain_elapsed_s=time.monotonic() - drain_started)
+        if stream is not None:
+            sample_diagnostics()
+        stream = None
 
-    if on_stage:
-        on_stage("processing")
-    video_result = writer.close()
-    video_result, meta_path = finalize_scan_capture_output(
-        video_result,
-        avi_path=Path(output_path),
-        settings=settings,
-        active_mode=active_mode,
-        calibration_dir=calibration_dir,
-        applied_roi=applied_roi,
-    )
+    if failed():
+        if writer is not None:
+            try:
+                if recording_format in {"raw", "mkv"}:
+                    writer.abort()
+                else:
+                    writer.close()
+            except Exception as exc:
+                diagnostics.update(writer_cleanup_error=str(exc))
+        diagnostics.update(error=str(errors[0]))
+        diagnostics.finished()
+        notify()
+        raise errors[0]
 
+    close_started = time.monotonic()
+    try:
+        video_result = writer.close()
+    except BaseException as exc:
+        if recording_format in {"raw", "mkv"}:
+            writer.abort()
+        diagnostics.update(close_elapsed_s=time.monotonic() - close_started, error=str(exc))
+        diagnostics.finished()
+        notify()
+        raise
+    diagnostics.update(close_elapsed_s=time.monotonic() - close_started,
+                       actual_format={"raw": "raw", "video": recording_format, "images": "png"}[video_result.source_data_type],
+                       actual_codec=video_result.codec_fourcc, actual_pixel_layout=video_result.pixel_layout)
+    diagnostics.finished()
+    video_result.diagnostics = diagnostics.snapshot()
+    try:
+        video_result, meta_path = finalize_scan_capture_output(
+            video_result, avi_path=Path(output_path), settings=settings,
+            active_mode=active_mode, calibration_dir=calibration_dir, applied_roi=applied_roi,
+            camera_serial=camera_serial, observed_settings=observed_settings,
+        )
+    except BaseException as exc:
+        diagnostics.update(error=str(exc))
+        notify()
+        raise
+    notify(video_result.diagnostics)
     return video_result, meta_path
 
 
