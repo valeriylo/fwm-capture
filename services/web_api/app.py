@@ -13,9 +13,11 @@ from tis_camera.backend import get_camera_backend
 from tis_camera.gentl_env import ensure_gentl_path
 
 from services.capture.service import CaptureService
+from services.acquisition.service import AcquisitionService
+from services.acquisition.stage_profile import StageProfileStore
 from services.hsi.service import HsiBuildService
 from services.slider.service import YcOnionSliderService
-from services.web_api.routers import camera, files, hsi, recording, slider, ws
+from services.web_api.routers import acquisition, camera, files, hsi, recording, slider, ws
 from shared.paths import (
     CALIBRATION_DIR,
     DEFAULT_CALIBRATION_PROFILE,
@@ -40,6 +42,12 @@ async def lifespan(app: FastAPI):
         calibration_dir=CALIBRATION_DIR,
     )
     app.state.slider_service = YcOnionSliderService()
+    app.state.acquisition_service = AcquisitionService(
+        capture=app.state.capture_service,
+        stage=app.state.slider_service,
+        profile_store=StageProfileStore(CALIBRATION_DIR / "stage"),
+        calibration_dir=CALIBRATION_DIR,
+    )
     hsi_backend = os.environ.get("HSI_BACKEND", "fw_monitor_hs")
     if hsi_backend == "fw-monitor":
         hsi_backend = "fw_monitor_hs"
@@ -51,6 +59,7 @@ async def lifespan(app: FastAPI):
     app.state.calibration_dir = CALIBRATION_DIR
     app.state.default_calibration_profile = DEFAULT_CALIBRATION_PROFILE
     yield
+    await app.state.acquisition_service.shutdown()
     await app.state.slider_service.disconnect()
     await app.state.capture_service.disconnect()
     get_camera_backend().shutdown_library()
@@ -79,6 +88,11 @@ def create_app() -> FastAPI:
 
     app.include_router(camera.router, prefix="/api/v1/camera", tags=["camera"])
     app.include_router(slider.router, prefix="/api/v1/slider", tags=["slider"])
+    app.include_router(
+        acquisition.router,
+        prefix="/api/v1/acquisition",
+        tags=["acquisition"],
+    )
     app.include_router(recording.router, prefix="/api/v1/recording", tags=["recording"])
     app.include_router(hsi.router, prefix="/api/v1/hsi", tags=["hsi"])
     app.include_router(files.router, prefix="/api/v1/files", tags=["files"])

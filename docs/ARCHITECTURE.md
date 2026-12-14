@@ -255,15 +255,16 @@ data/
 
 ---
 
-## 9. Расширяемость (заложено архитектурно, не в v1)
+## 9. Оркестрация подвижки
 
-| Модуль | Интерфейс-заглушка |
+| Модуль | Интерфейс |
 |---|---|
-| Подвижка (stage) | `shared/contracts/stage.py` → `StageController` |
-| Синхронизация скорости | `CaptureService.set_line_rate()` |
-| Моторизованная платформа | `StageController.move_to()` |
+| Подвижка (stage) | `shared/contracts/stage.py` → `IStageController` |
+| Координация прохода | `services/acquisition/orchestrator.py` → `ScanOrchestrator` |
+| Сессия и fallback | `services/acquisition/service.py` → `AcquisitionService` |
+| План и телеметрия | `shared/schemas/acquisition.py` |
 
-См. [ROADMAP.md](./ROADMAP.md).
+Bluetooth-протокол инкапсулирован в `services/slider/`. Frontend и camera service не кодируют BLE-пакеты. Подробности и перечень аппаратных проверок: [AUTOMATED_STAGE.md](./AUTOMATED_STAGE.md).
 
 ---
 

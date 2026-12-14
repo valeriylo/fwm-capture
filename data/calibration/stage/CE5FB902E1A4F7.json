@@ -1,0 +1,12 @@
+{
+  "device_id": "CE5FB902E1A4F7",
+  "velocity_ratio": 1.003406591583528,
+  "velocity_samples": 31,
+  "units_per_line": 181.77006918532834,
+  "mm_per_pixel": 0.06810274799644388,
+  "mm_per_unit": 0.00037466425744168015,
+  "pixel_aspect_source": "data/recordings/card_ptfe_002.avi",
+  "pixel_aspect_at": "2026-12-14T09:45:05.202223+00:00",
+  "travel_speed": 20000.0,
+  "updated_at": "2026-12-14T13:20:44.496316+00:00"
+}
