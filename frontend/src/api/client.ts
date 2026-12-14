@@ -1,7 +1,14 @@
 import type {
+  AutoSetupRequest,
+  PixelAspectRequest,
+  PixelAspectResult,
+  StageProfile,
+  AutoSetupStatus,
   BuildJobStatus,
   BuildParams,
   Binning,
+  CalibrationProfile,
+  AcquisitionSession,
   CameraProperty,
   CameraStatus,
   CaptureMode,
@@ -10,8 +17,12 @@ import type {
   RecordingConfig,
   RecordingStatus,
   Roi,
+  ScanPlanRequest,
+  ScanStatus,
   SliderDevice,
   SliderStatus,
+  SpectralLaserCalibrationRequest,
+  SpectralLaserCalibrationResult,
 } from '../types/api'
 
 const API = '/api/v1'
@@ -64,6 +75,41 @@ export const api = {
     request<SliderStatus>('/slider/emergency-stop', { method: 'POST' }),
   setSliderPoint: (point: 'a' | 'b') =>
     request<SliderStatus>(`/slider/points/${point}`, { method: 'POST' }),
+  gotoSliderPoint: (point: 'a' | 'b') =>
+    request<SliderStatus>(`/slider/goto/${point}`, { method: 'POST' }),
+
+  createAcquisitionSession: () =>
+    request<AcquisitionSession>('/acquisition/sessions', { method: 'POST' }),
+  getAcquisitionSession: (sessionId: string) =>
+    request<AcquisitionSession>(`/acquisition/sessions/${sessionId}`),
+  startScan: (sessionId: string, plan: ScanPlanRequest) =>
+    request<ScanStatus>(`/acquisition/sessions/${sessionId}/scans`, {
+      method: 'POST',
+      body: JSON.stringify(plan),
+    }),
+  getScan: (scanId: string) => request<ScanStatus>(`/acquisition/scans/${scanId}`),
+  getStageProfile: () => request<StageProfile>('/acquisition/stage-profile'),
+  calibratePixelAspect: (body: PixelAspectRequest) =>
+    request<PixelAspectResult>('/acquisition/stage-profile/pixel-aspect', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  startAutoSetup: (sessionId: string, body: AutoSetupRequest) =>
+    request<AutoSetupStatus>(`/acquisition/sessions/${sessionId}/auto-setup`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  getAutoSetup: (setupId: string) =>
+    request<AutoSetupStatus>(`/acquisition/auto-setups/${setupId}`),
+  cancelAutoSetup: (setupId: string) =>
+    request<AutoSetupStatus>(`/acquisition/auto-setups/${setupId}/cancel`, { method: 'POST' }),
+  stopScan: (scanId: string) =>
+    request<ScanStatus>(`/acquisition/scans/${scanId}/stop`, { method: 'POST' }),
+  decideStageUnavailable: (scanId: string, action: 'retry' | 'manual' | 'cancel') =>
+    request<ScanStatus>(`/acquisition/scans/${scanId}/stage-decision`, {
+      method: 'POST',
+      body: JSON.stringify({ action }),
+    }),
 
   getModes: () => request<{ modes: CaptureMode[] }>('/camera/modes'),
   getProperties: () => request<{ properties: CameraProperty[] }>('/camera/properties'),
@@ -99,7 +145,12 @@ export const api = {
   listRecordings: () =>
     request<{ recordings: Array<Record<string, string | null>> }>('/recording/'),
 
-  getCalibration: () => request<{ profiles: Array<{ name: string }> }>('/hsi/calibration'),
+  getCalibration: () => request<{ profiles: CalibrationProfile[] }>('/hsi/calibration'),
+  calibrateSpectralLaser: (profile: string, body: SpectralLaserCalibrationRequest) =>
+    request<SpectralLaserCalibrationResult>(
+      `/hsi/calibration/${encodeURIComponent(profile)}/spectral/laser`,
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
   startBuild: (params: BuildParams) =>
     request<{ job_id: string; status: string }>('/hsi/build', {
       method: 'POST',

@@ -20,6 +20,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
 import type { SliderDevice, SliderStatus } from '../types/api'
 
+// Coordinate units per second (≈ speed command). 964 was the only speed before.
+const JOG_SPEEDS = [
+  { id: 'fine', label: 'Точно', speed: 964 },
+  { id: 'normal', label: 'Средне', speed: 5000 },
+  { id: 'fast', label: 'Быстро', speed: 20000 },
+] as const
+type JogSpeedId = (typeof JOG_SPEEDS)[number]['id']
+
 const sliderQueryKey = ['slider-status'] as const
 
 export function ConnectionPage() {
@@ -99,6 +107,15 @@ export function ConnectionPage() {
     onError: (err: Error) => setSliderError(err.message),
   })
 
+  const gotoPoint = useMutation({
+    mutationFn: api.gotoSliderPoint,
+    onSuccess: (status) => {
+      queryClient.setQueryData(sliderQueryKey, status)
+      setSliderError(null)
+    },
+    onError: (err: Error) => setSliderError(err.message),
+  })
+
   const clearJogHeartbeat = useCallback(() => {
     if (jogHeartbeat.current != null) {
       window.clearInterval(jogHeartbeat.current)
@@ -106,10 +123,16 @@ export function ConnectionPage() {
     }
   }, [])
 
+  const [jogSpeedId, setJogSpeedId] = useState<JogSpeedId>('normal')
+  const jogSpeedRef = useRef<number>(5000)
+  useEffect(() => {
+    jogSpeedRef.current = JOG_SPEEDS.find((item) => item.id === jogSpeedId)?.speed ?? 964
+  }, [jogSpeedId])
+
   const queueJog = useCallback((direction: 'left' | 'right') => {
     const command = jogCommandChain.current
       .catch(() => undefined)
-      .then(() => api.jogSlider(direction))
+      .then(() => api.jogSlider(direction, jogSpeedRef.current))
     jogCommandChain.current = command
     void command
       .then((status) => queryClient.setQueryData(sliderQueryKey, status))
@@ -255,6 +278,14 @@ export function ConnectionPage() {
               color={sliderConnected ? 'success' : 'default'}
               size="small"
             />
+            {sliderConnected && sliderStatus && (
+              <Chip
+                label={sliderStatus.control_available ? 'Автоуправление доступно' : 'Только ручной fallback'}
+                color={sliderStatus.control_available ? 'success' : 'warning'}
+                variant="outlined"
+                size="small"
+              />
+            )}
           </Stack>
 
           {!cameraConnected && (
@@ -333,6 +364,10 @@ export function ConnectionPage() {
             <SliderSetup
               status={sliderStatus}
               pointPending={setPoint.isPending}
+              gotoPending={gotoPoint.isPending}
+              jogSpeedId={jogSpeedId}
+              onJogSpeedChange={setJogSpeedId}
+              onGoto={(point) => gotoPoint.mutate(point)}
               disconnectPending={disconnectSlider.isPending}
               onStartJog={startJog}
               onStopJog={() => stopJog()}
@@ -350,6 +385,10 @@ export function ConnectionPage() {
 interface SliderSetupProps {
   status: SliderStatus
   pointPending: boolean
+  gotoPending: boolean
+  jogSpeedId: JogSpeedId
+  onJogSpeedChange: (id: JogSpeedId) => void
+  onGoto: (point: 'a' | 'b') => void
   disconnectPending: boolean
   onStartJog: (direction: 'left' | 'right') => void
   onStopJog: () => void
@@ -361,6 +400,10 @@ interface SliderSetupProps {
 function SliderSetup({
   status,
   pointPending,
+  gotoPending,
+  jogSpeedId,
+  onJogSpeedChange,
+  onGoto,
   disconnectPending,
   onStartJog,
   onStopJog,
@@ -368,8 +411,10 @@ function SliderSetup({
   onSetPoint,
   onDisconnect,
 }: SliderSetupProps) {
-  const canSetB = status.point_a != null && status.coordinate != null && status.coordinate > status.point_a
-  const movementReady = status.status_ready && !status.error
+  // B may lie on either side of A; the pass direction is recorded in metadata.
+  const canSetB =
+    status.point_a != null && status.coordinate != null && Math.abs(status.coordinate - status.point_a) >= 20
+  const movementReady = status.control_available && !status.error && !status.motion_active
 
   return (
     <Stack spacing={2.5}>
@@ -379,6 +424,12 @@ function SliderSetup({
         </Alert>
       )}
       {status.error && <Alert severity="warning">{status.error}</Alert>}
+      {status.motion_active && (
+        <Alert severity="info">
+          Слайдер выполняет автоматическое перемещение{status.motion_target != null ? ` к ${status.motion_target}` : ''}.
+          Ручное управление заблокировано; СТОП доступен.
+        </Alert>
+      )}
       {!status.status_ready && (
         <Alert severity="info">
           Связь Bluetooth сохранена, но координата ещё не получена. Движение заблокировано; STOP доступен.
@@ -401,8 +452,10 @@ function SliderSetup({
           <Typography>{status.device_id}</Typography>
         </Box>
         <Box>
-          <Typography variant="caption" color="text.secondary">Заряд</Typography>
-          <Typography>{status.battery_percent != null ? `${status.battery_percent}%` : '—'}</Typography>
+          <Typography variant="caption" color="text.secondary">Питание</Typography>
+          <Typography>
+            {status.external_power ? 'Сеть (без батареи)' : status.battery_percent != null ? `${status.battery_percent}%` : '—'}
+          </Typography>
         </Box>
         <Box>
           <Typography variant="caption" color="text.secondary">Координата</Typography>
@@ -419,6 +472,21 @@ function SliderSetup({
           отпустите для остановки.
         </Typography>
       </Box>
+
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+        <Typography variant="body2" color="text.secondary">Скорость:</Typography>
+        {JOG_SPEEDS.map((item) => (
+          <Button
+            key={item.id}
+            size="small"
+            variant={jogSpeedId === item.id ? 'contained' : 'outlined'}
+            onClick={() => onJogSpeedChange(item.id)}
+            disabled={status.jogging}
+          >
+            {item.label}
+          </Button>
+        ))}
+      </Stack>
 
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
         <Button
@@ -494,12 +562,36 @@ function SliderSetup({
         </Button>
       </Box>
 
+      {status.points_ready && (
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+          <Button
+            fullWidth
+            variant="outlined"
+            onClick={() => onGoto('a')}
+            disabled={!movementReady || gotoPending || status.jogging}
+          >
+            Перейти в A
+          </Button>
+          <Button
+            fullWidth
+            variant="outlined"
+            onClick={() => onGoto('b')}
+            disabled={!movementReady || gotoPending || status.jogging}
+          >
+            Перейти в B
+          </Button>
+        </Stack>
+      )}
+
       {status.points_ready ? (
-        <Alert severity="success">Точки A и B установлены. Слайдер готов к настройке прохода.</Alert>
+        <Alert severity="success">
+          Точки A и B установлены ({Math.abs((status.point_b ?? 0) - (status.point_a ?? 0))} ед.). Экспозиция,
+          усиление, fps и скорость подбираются автоматически на вкладке «Съёмка».
+        </Alert>
       ) : status.point_a == null ? (
-        <Alert severity="info">Переместите каретку к левой границе и установите точку A.</Alert>
+        <Alert severity="info">Переместите каретку к началу объекта и установите точку A.</Alert>
       ) : (
-        <Alert severity="info">Переместите каретку правее A и установите точку B.</Alert>
+        <Alert severity="info">Переместите каретку к концу объекта и установите точку B.</Alert>
       )}
 
       <Box>

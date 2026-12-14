@@ -12,7 +12,9 @@ export const PIXEL_FORMAT_OPTIONS = [
   { id: 'mono16', label: '16-bit (AVI → PNG для сборки ГСИ)' },
 ] as const
 
-export const DEFAULT_PIXEL_FORMAT = 'mono8' as const
+// 16-bit keeps all 12 sensor bits losslessly; 8-bit MJPEG is lossy and
+// quantises dim bands to a few levels.
+export const DEFAULT_PIXEL_FORMAT = 'mono16' as const
 
 export function fpsFromMode(mode: string): number {
   const match = mode.match(/@(\d+(?:\.\d+)?)$/)
@@ -23,11 +25,12 @@ export const DEFAULT_BINNING = { horizontal: 1, vertical: 1 } as const
 
 export const BINNING_OPTIONS = [
   { id: '1x1', horizontal: 1, vertical: 1, label: '1×1 (без биннинга)' },
+  { id: '1x2', horizontal: 1, vertical: 2, label: '1×2 (спектр ×2, ширина 2048)' },
   { id: '2x2', horizontal: 2, vertical: 2, label: '2×2 (4 пикселя → 1)' },
 ] as const
 
-// Sensor (full-res) coordinates. With 2x2 binning the camera output covers
-// binned rows 527-647 (= 120 spectral channels) across the full width.
+// Sensor (full-res) coordinates. Fallback only: with a spectral calibration
+// the Capture page uses the calibration's recommended ROI instead.
 export const DEFAULT_ROI = {
   x: 0,
   y: 1054,

@@ -4,7 +4,9 @@ import {
   Button,
   Card,
   CardContent,
+  Checkbox,
   FormControl,
+  FormControlLabel,
   InputLabel,
   LinearProgress,
   MenuItem,
@@ -17,17 +19,28 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
+import { SpectralCalibrationCard } from '../components/SpectralCalibrationCard'
 import type { BuildJobStatus } from '../types/api'
+
+function optionalRow(value: string): number | null {
+  if (value.trim() === '') return null
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
 
 export function BuildPage() {
   const navigate = useNavigate()
   const [sourcePath, setSourcePath] = useState('')
   const [darkPath, setDarkPath] = useState('')
+  // White reference: 'scene' = PTFE-only lines of the scan itself; a path = separate PTFE recording.
+  const [white, setWhite] = useState<string>('scene')
+  const [trimToMotion, setTrimToMotion] = useState(true)
   const [outputName, setOutputName] = useState('hsi_001')
   const [outputFormat, setOutputFormat] = useState<'tiff' | 'envi'>('tiff')
   const [profile, setProfile] = useState('default')
-  const [roiYStart, setRoiYStart] = useState(539)
-  const [roiYEnd, setRoiYEnd] = useState(659)
+  // Empty = rows and wavelengths from the recording's metadata (spectral calibration).
+  const [roiYStart, setRoiYStart] = useState('')
+  const [roiYEnd, setRoiYEnd] = useState('')
   const [job, setJob] = useState<BuildJobStatus | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -57,6 +70,14 @@ export function BuildPage() {
     if (first && !sourcePath) setSourcePath(first.path)
   }, [files, sourcePath])
 
+  // Dark recordings from the Capture page are named dark_<exp>ms_<gain>dB_<binning>_<HHMM>.
+  const [darkTouched, setDarkTouched] = useState(false)
+  useEffect(() => {
+    if (darkTouched || darkPath) return
+    const darks = (files?.files ?? []).filter((f) => f.name.startsWith('dark_') && f.path !== sourcePath)
+    if (darks.length) setDarkPath(darks[darks.length - 1].path)
+  }, [files, darkPath, darkTouched, sourcePath])
+
   const startBuild = useMutation({
     mutationFn: () =>
       api.startBuild({
@@ -65,8 +86,11 @@ export function BuildPage() {
         output_name: outputName,
         output_format: outputFormat,
         dark_current_path: darkPath || null,
-        roi_y_start: roiYStart,
-        roi_y_end: roiYEnd,
+        white_from_scene: !!darkPath && white === 'scene',
+        white_reference_path: darkPath && white !== 'scene' && white !== 'none' ? white : null,
+        trim_to_motion: trimToMotion,
+        roi_y_start: optionalRow(roiYStart),
+        roi_y_end: optionalRow(roiYEnd),
       }),
     onSuccess: (data) => {
       setError(null)
@@ -111,7 +135,10 @@ export function BuildPage() {
               <Select
                 value={darkPath}
                 label="Тёмный ток (необязательно)"
-                onChange={(e) => setDarkPath(e.target.value)}
+                onChange={(e) => {
+                  setDarkTouched(true)
+                  setDarkPath(e.target.value)
+                }}
               >
                 <MenuItem value="">
                   <em>Без вычитания</em>
@@ -125,6 +152,35 @@ export function BuildPage() {
                   ))}
               </Select>
             </FormControl>
+
+            <FormControl fullWidth disabled={!darkPath}>
+              <InputLabel>Белый эталон (PTFE)</InputLabel>
+              <Select value={white} label="Белый эталон (PTFE)" onChange={(e) => setWhite(e.target.value)}>
+                <MenuItem value="scene">PTFE в этой записи (строки без объектов)</MenuItem>
+                <MenuItem value="none">
+                  <em>Без белого эталона (сырые отсчёты)</em>
+                </MenuItem>
+                {(files?.files ?? [])
+                  .filter((f) => f.path !== sourcePath && f.path !== darkPath)
+                  .map((f) => (
+                    <MenuItem key={f.path} value={f.path}>
+                      {f.name}
+                    </MenuItem>
+                  ))}
+              </Select>
+            </FormControl>
+            <Typography variant="caption" color="text.secondary">
+              {!darkPath
+                ? 'Коэффициент отражения считается при заданном тёмном токе (запись с крышкой на объективе при тех же экспозиции, усилении и ROI).'
+                : white === 'none'
+                  ? 'Куб = отсчёты минус тёмный ток.'
+                  : 'Куб = коэффициент отражения × 10000 (uint16): (сигнал − рассеянный свет − тёмный) / ((PTFE − тёмный) × карта освещённости) × 0.99. Для «PTFE в этой записи» нужны полоса чистого PTFE по всей ширине линии в начале или конце прохода и полоса PTFE вдоль всего прохода рядом с объектами (по ней строится карта освещённости).'}
+            </Typography>
+
+            <FormControlLabel
+              control={<Checkbox checked={trimToMotion} onChange={(e) => setTrimToMotion(e.target.checked)} />}
+              label="Только строки движения (без pre/post-roll)"
+            />
 
             <FormControl fullWidth>
               <InputLabel>Калибровка</InputLabel>
@@ -142,18 +198,22 @@ export function BuildPage() {
               <TextField
                 label="Y начало"
                 type="number"
+                placeholder="авто"
                 value={roiYStart}
-                onChange={(e) => setRoiYStart(Number(e.target.value))}
+                onChange={(e) => setRoiYStart(e.target.value)}
               />
               <TextField
                 label="Y конец"
                 type="number"
+                placeholder="авто"
                 value={roiYEnd}
-                onChange={(e) => setRoiYEnd(Number(e.target.value))}
+                onChange={(e) => setRoiYEnd(e.target.value)}
               />
             </Box>
             <Typography variant="caption" color="text.secondary">
-              Каналов: {Math.max(0, roiYEnd - roiYStart)} (по умолчанию 539–659 = 120)
+              {optionalRow(roiYStart) == null && optionalRow(roiYEnd) == null
+                ? 'Пусто = строки 400–1000 нм и длины волн из метаданных записи (спектральная калибровка)'
+                : `Каналов: ${Math.max(0, (optionalRow(roiYEnd) ?? 0) - (optionalRow(roiYStart) ?? 0))}; длины волн пересчитываются по калибровке записи`}
             </Typography>
 
             <TextField
@@ -184,6 +244,8 @@ export function BuildPage() {
           </Stack>
         </CardContent>
       </Card>
+
+      <SpectralCalibrationCard profile={profile} recordings={files?.files ?? []} />
 
       {job && (
         <Card>
