@@ -20,11 +20,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
 import type { SliderDevice, SliderStatus } from '../types/api'
 
-// Coordinate units per second (≈ speed command). 964 was the only speed before.
+// Coordinate units per second (≈ speed command); ≈0.000375 mm per unit, max 74800.
 const JOG_SPEEDS = [
-  { id: 'fine', label: 'Точно', speed: 964 },
-  { id: 'normal', label: 'Средне', speed: 5000 },
-  { id: 'fast', label: 'Быстро', speed: 20000 },
+  { id: 'fine', label: 'Точно', speed: 3000 },
+  { id: 'normal', label: 'Средне', speed: 15000 },
+  { id: 'fast', label: 'Быстро', speed: 50000 },
 ] as const
 type JogSpeedId = (typeof JOG_SPEEDS)[number]['id']
 
@@ -33,6 +33,7 @@ const sliderQueryKey = ['slider-status'] as const
 export function ConnectionPage() {
   const queryClient = useQueryClient()
   const [serial, setSerial] = useState('')
+  const [serialTouched, setSerialTouched] = useState(false)
   const [cameraError, setCameraError] = useState<string | null>(null)
   const [sliderError, setSliderError] = useState<string | null>(null)
   const [devices, setDevices] = useState<SliderDevice[] | null>(null)
@@ -55,6 +56,12 @@ export function ConnectionPage() {
   useEffect(() => {
     if (cameraStatus?.connected) setCameraError(null)
   }, [cameraStatus?.connected])
+
+  // Prefill the serial of the camera used last time (stored on the server).
+  const rememberedSerial = cameraStatus?.remembered_serial ?? null
+  useEffect(() => {
+    if (rememberedSerial && !serialTouched) setSerial(rememberedSerial)
+  }, [rememberedSerial, serialTouched])
 
   const connectCamera = useMutation({
     mutationFn: () => api.connectCamera(serial.trim() || undefined),
@@ -124,9 +131,9 @@ export function ConnectionPage() {
   }, [])
 
   const [jogSpeedId, setJogSpeedId] = useState<JogSpeedId>('normal')
-  const jogSpeedRef = useRef<number>(5000)
+  const jogSpeedRef = useRef<number>(JOG_SPEEDS[1].speed)
   useEffect(() => {
-    jogSpeedRef.current = JOG_SPEEDS.find((item) => item.id === jogSpeedId)?.speed ?? 964
+    jogSpeedRef.current = JOG_SPEEDS.find((item) => item.id === jogSpeedId)?.speed ?? JOG_SPEEDS[0].speed
   }, [jogSpeedId])
 
   const queueJog = useCallback((direction: 'left' | 'right') => {
@@ -241,8 +248,16 @@ export function ConnectionPage() {
             <TextField
               label="Serial (опционально)"
               value={serial}
-              onChange={(event) => setSerial(event.target.value)}
+              onChange={(event) => {
+                setSerialTouched(true)
+                setSerial(event.target.value)
+              }}
               placeholder="02524135"
+              helperText={
+                rememberedSerial
+                  ? `Последняя подключённая камера: ${rememberedSerial}. Пустое поле — сначала она, иначе любая найденная.`
+                  : 'Пустое поле — первая найденная камера; serial запоминается после подключения.'
+              }
               fullWidth
               sx={{ mb: 2 }}
             />
@@ -289,7 +304,9 @@ export function ConnectionPage() {
           </Stack>
 
           {!cameraConnected && (
-            <Alert severity="info">Сначала подключите камеру. Слайдер можно пропустить.</Alert>
+            <Alert severity="info" sx={{ mb: 2 }}>
+              Камера не подключена. Слайдером можно управлять и без неё; для съёмки подключите камеру выше.
+            </Alert>
           )}
 
           {sliderError && (
@@ -297,7 +314,7 @@ export function ConnectionPage() {
           )}
 
           {!sliderConnected && (
-            <Box sx={{ mt: 2, mb: cameraConnected ? 0 : 2 }}>
+            <Box sx={{ mb: 2 }}>
               <Button
                 variant="outlined"
                 color="error"
@@ -310,21 +327,31 @@ export function ConnectionPage() {
             </Box>
           )}
 
-          {cameraConnected && !sliderConnected && (
+          {!sliderConnected && (
             <Stack spacing={2}>
               <Typography color="text.secondary">
                 Включите мотор слайдера и закройте приложение YC Onion перед поиском.
               </Typography>
-              <Box>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                {sliderStatus?.last_identifier && (
+                  <Button
+                    variant="contained"
+                    startIcon={connectSlider.isPending ? <CircularProgress size={18} /> : <BluetoothIcon />}
+                    onClick={() => connectSlider.mutate(sliderStatus.last_identifier!)}
+                    disabled={connectSlider.isPending || scanSliders.isPending}
+                  >
+                    {connectSlider.isPending ? 'Подключаю…' : `Подключить ${sliderStatus.last_name ?? 'последний слайдер'}`}
+                  </Button>
+                )}
                 <Button
-                  variant="contained"
+                  variant={sliderStatus?.last_identifier ? 'outlined' : 'contained'}
                   startIcon={scanSliders.isPending ? <CircularProgress size={18} /> : <SearchIcon />}
                   onClick={() => scanSliders.mutate()}
-                  disabled={scanSliders.isPending}
+                  disabled={scanSliders.isPending || connectSlider.isPending}
                 >
                   {scanSliders.isPending ? 'Ищу…' : 'Найти слайдер'}
                 </Button>
-              </Box>
+              </Stack>
 
               {devices?.length === 0 && (
                 <Alert severity="warning">Совместимый YC Onion с сервисом FFE0 не найден.</Alert>
@@ -360,7 +387,7 @@ export function ConnectionPage() {
             </Stack>
           )}
 
-          {cameraConnected && sliderConnected && sliderStatus && (
+          {sliderConnected && sliderStatus && (
             <SliderSetup
               status={sliderStatus}
               pointPending={setPoint.isPending}
@@ -415,6 +442,12 @@ function SliderSetup({
   const canSetB =
     status.point_a != null && status.coordinate != null && Math.abs(status.coordinate - status.point_a) >= 20
   const movementReady = status.control_available && !status.error && !status.motion_active
+  const restoredOutside =
+    status.coordinate != null &&
+    status.point_a != null &&
+    status.point_b != null &&
+    (status.coordinate < Math.min(status.point_a, status.point_b) - 20 ||
+      status.coordinate > Math.max(status.point_a, status.point_b) + 20)
 
   return (
     <Stack spacing={2.5}>
@@ -583,6 +616,15 @@ function SliderSetup({
         </Stack>
       )}
 
+      {status.points_restored_at && status.point_a != null && (
+        <Alert severity={restoredOutside ? 'warning' : 'info'}>
+          A и B восстановлены из прошлой сессии ({formatSavedAt(status.points_restored_at)}).
+          {restoredOutside
+            ? ' Каретка сейчас вне A–B: если мотор выключали или каретку двигали руками, координаты могли сдвинуться. Перед «Перейти в A/B» проверьте точки или задайте их заново.'
+            : ' Если мотор выключали или каретку двигали руками, проверьте их перед съёмкой.'}
+        </Alert>
+      )}
+
       {status.points_ready ? (
         <Alert severity="success">
           Точки A и B установлены ({Math.abs((status.point_b ?? 0) - (status.point_a ?? 0))} ед.). Экспозиция,
@@ -601,4 +643,9 @@ function SliderSetup({
       </Box>
     </Stack>
   )
+}
+
+function formatSavedAt(value: string): string {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' })
 }

@@ -30,6 +30,12 @@ class SliderStatus(BaseModel):
     point_a: int | None = None
     point_b: int | None = None
     points_ready: bool = False
+    # Set when A/B were restored from a previous session (time they were saved);
+    # cleared once a point is set again in this session.
+    points_restored_at: str | None = None
+    # Last connected slider (kept across server restarts) for a one-click reconnect.
+    last_identifier: str | None = None
+    last_name: str | None = None
     jogging: bool = False
     # True while the server drives an automated move (go-to / scan pass);
     # manual jog and point changes are refused until it finishes.

@@ -9,6 +9,9 @@ class CameraStatus(BaseModel):
     serial: str | None = None
     vendor: str | None = None
     usb_speed: str | None = None
+    # Serial of the camera connected last time (kept across server restarts);
+    # a connect without a serial tries this camera first.
+    remembered_serial: str | None = None
     preview_active: bool = False
     recording_active: bool = False
     error: str | None = None

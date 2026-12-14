@@ -18,8 +18,10 @@ from services.acquisition.stage_profile import StageProfileStore
 from services.hsi.service import HsiBuildService
 from services.slider.service import YcOnionSliderService
 from services.web_api.routers import acquisition, camera, files, hsi, recording, slider, ws
+from shared.hardware_memory import HardwareMemory
 from shared.paths import (
     CALIBRATION_DIR,
+    DATA_DIR,
     DEFAULT_CALIBRATION_PROFILE,
     HSI_DIR,
     JOBS_DIR,
@@ -37,11 +39,13 @@ async def lifespan(app: FastAPI):
     HSI_DIR.mkdir(parents=True, exist_ok=True)
     JOBS_DIR.mkdir(parents=True, exist_ok=True)
 
+    hardware_memory = HardwareMemory(DATA_DIR / "settings" / "hardware.json")
     app.state.capture_service = CaptureService(
         recordings_dir=RECORDINGS_DIR,
         calibration_dir=CALIBRATION_DIR,
+        memory=hardware_memory,
     )
-    app.state.slider_service = YcOnionSliderService()
+    app.state.slider_service = YcOnionSliderService(memory=hardware_memory)
     app.state.acquisition_service = AcquisitionService(
         capture=app.state.capture_service,
         stage=app.state.slider_service,

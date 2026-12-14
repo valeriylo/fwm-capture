@@ -9,6 +9,7 @@ from typing import Any
 
 from bleak import BleakClient, BleakScanner
 
+from shared.hardware_memory import HardwareMemory
 from shared.schemas.acquisition import StageMotionTelemetry
 from shared.schemas.slider import SliderDevice, SliderStatus
 
@@ -140,7 +141,10 @@ def analyze_motion_trace(
 class YcOnionSliderService:
     """Own the single BLE connection used by the local web application."""
 
-    def __init__(self) -> None:
+    def __init__(self, memory: HardwareMemory | None = None) -> None:
+        self._memory = memory
+        self._last_slider: dict[str, Any] = memory.last_slider() if memory is not None else {}
+        self._points_restored_at: str | None = None
         self._client: BleakClient | None = None
         self._device_id: bytes | None = None
         self._identifier: str | None = None
@@ -238,6 +242,7 @@ class YcOnionSliderService:
         self._error = None
         self._point_a = None
         self._point_b = None
+        self._points_restored_at = None
         self._coordinate = None
         self._velocity = 0
         self._battery_percent = None
@@ -285,7 +290,35 @@ class YcOnionSliderService:
         except TimeoutError:
             self._error = "Bluetooth подключён; ожидаем ответ статуса"
 
+        self._restore_points()
         return self._status_model()
+
+    def _restore_points(self) -> None:
+        """Bring back this slider's A/B from the previous session."""
+
+        if self._memory is None or self._device_id is None or self._identifier is None:
+            return
+        device_id = self._device_id.hex().upper()
+        try:
+            self._memory.remember_slider(self._identifier, self._name, device_id)
+            self._last_slider = self._memory.last_slider()
+            saved = self._memory.slider_points(device_id)
+        except OSError:
+            return
+        if not saved or saved.get("point_a") is None:
+            return
+        self._point_a = int(saved["point_a"])
+        point_b = saved.get("point_b")
+        self._point_b = int(point_b) if point_b is not None else None
+        self._points_restored_at = saved.get("saved_at") or "unknown"
+
+    def _save_points(self) -> None:
+        if self._memory is None or self._device_id is None:
+            return
+        try:
+            self._memory.remember_slider_points(self._device_id.hex().upper(), self._point_a, self._point_b)
+        except OSError:
+            pass
 
     async def disconnect(self) -> None:
         client = self._client
@@ -580,6 +613,8 @@ class YcOnionSliderService:
             self._point_b = int(coordinate)
         else:
             raise ValueError("point must be 'a' or 'b'")
+        self._points_restored_at = None
+        self._save_points()
         return self._status_model()
 
     # ------------------------------------------------------------------ I/O
@@ -766,6 +801,7 @@ class YcOnionSliderService:
             self._error = f"Не удалось автоматически остановить слайдер: {exc}"
 
     def _status_model(self) -> SliderStatus:
+        last = self._last_slider
         battery = self._battery_percent
         external_power = (
             self.connected and self._last_refresh > 0.0 and self._battery_raw == 0
@@ -801,6 +837,9 @@ class YcOnionSliderService:
             motion_active=self._motion_active,
             motion_target=self._motion_target,
             error=self._error,
+            points_restored_at=self._points_restored_at,
+            last_identifier=last.get("identifier"),
+            last_name=last.get("name"),
         )
 
     @staticmethod

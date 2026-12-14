@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from shared.contracts.capture import ICaptureService
+from shared.hardware_memory import HardwareMemory
 from shared.schemas.camera import CameraProperty, CameraStatus, CaptureModeInfo
 from shared.schemas.hsi import Binning, Roi
 from shared.schemas.recording import RecordingConfig, RecordingStatus
@@ -22,7 +23,9 @@ class CaptureService:
         self,
         recordings_dir: Path,
         calibration_dir: Path,
+        memory: HardwareMemory | None = None,
     ) -> None:
+        self._memory = memory
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="capture")
         self._manager = CameraManager()
         self._preview = PreviewController(self._manager)
@@ -43,7 +46,18 @@ class CaptureService:
             raise RuntimeError("Cannot connect while recording is in progress")
         if self._preview.is_active:
             await self._run(self._preview.stop)
-        return await self._run(self._manager.connect, serial)
+        remembered = self._memory.camera_serial() if self._memory else None
+        if serial is None and remembered:
+            # Prefer the camera used last time; fall back to any camera found.
+            try:
+                status = await self._run(self._manager.connect, remembered)
+            except Exception:
+                status = await self._run(self._manager.connect, None)
+        else:
+            status = await self._run(self._manager.connect, serial)
+        if self._memory is not None and status.connected and status.serial:
+            self._memory.remember_camera(status.serial, status.model)
+        return status.model_copy(update={"remembered_serial": status.serial})
 
     async def disconnect(self) -> None:
         await self._run(self._preview.stop)
@@ -58,6 +72,7 @@ class CaptureService:
         active = self._recording.get_active_status()
         return status.model_copy(
             update={
+                "remembered_serial": self._memory.camera_serial() if self._memory else None,
                 "preview_active": self._preview.is_active,
                 "recording_active": active is not None and active.status == "recording",
             }

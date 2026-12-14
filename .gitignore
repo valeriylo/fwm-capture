@@ -3,6 +3,8 @@ data/recordings/*
 data/hsi/*
 data/exports/*
 data/jobs/*
+# Per-machine rig memory (camera serial, BLE identifier, slider A/B)
+data/settings/
 !data/**/.gitkeep
 
 # Python

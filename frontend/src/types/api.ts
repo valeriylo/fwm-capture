@@ -4,6 +4,7 @@ export interface CameraStatus {
   serial: string | null
   vendor: string | null
   usb_speed: string | null
+  remembered_serial?: string | null
   preview_active: boolean
   recording_active: boolean
   error: string | null
@@ -35,6 +36,9 @@ export interface SliderStatus {
   point_a: number | null
   point_b: number | null
   points_ready: boolean
+  points_restored_at?: string | null
+  last_identifier?: string | null
+  last_name?: string | null
   jogging: boolean
   motion_active: boolean
   motion_target: number | null
