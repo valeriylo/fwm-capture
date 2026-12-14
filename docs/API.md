@@ -22,10 +22,14 @@ WebSocket: `ws://localhost:8000/ws`
   "serial": "02524135",
   "vendor": "The Imaging Source Europe GmbH",
   "usb_speed": "high_speed",
+  "remembered_serial": "02524135",
   "preview_active": false,
   "recording_active": false
 }
 ```
+
+`remembered_serial` — serial последней подключённой камеры (хранится в
+`data/settings/hardware.json`, переживает перезапуск сервера).
 
 ### POST `/camera/connect`
 
@@ -39,6 +43,9 @@ WebSocket: `ws://localhost:8000/ws`
 ```
 
 **Response 200:** `CameraStatus` (как выше, `connected: true`)
+
+Без `serial` сервер сначала пробует запомненную камеру, затем любую найденную;
+serial подключённой камеры запоминается.
 
 **Response 503:** камера не найдена / драйвер не установлен
 
@@ -155,7 +162,131 @@ WebSocket: `ws://localhost:8000/ws`
 
 ---
 
-## 3. Съёмка (Вкладка «Съёмка»)
+## 3. Оркестрированная съёмка (основной workflow)
+
+### POST `/acquisition/sessions`
+
+Создаёт сессию, проверяет доступность камеры и stage и выбирает `automated` либо `manual`.
+
+### POST `/acquisition/sessions/{session_id}/scans`
+
+Создаёт единый `ScanPlan` и асинхронно запускает полный проход. В автоматическом режиме `stage_start`/`stage_end` можно не передавать: используются сохранённые A/B.
+
+```json
+{
+  "capture_type": "experimental",
+  "camera_settings": {
+    "exposure_us": 10000,
+    "mode": "2048x1536@60",
+    "pixel_format": "mono16",
+    "max_duration_s": 20,
+    "output_name": "scan_001"
+  },
+  "expected_duration_s": 20,
+  "pre_roll_s": 0.25,
+  "post_roll_s": 0.25
+}
+```
+
+### GET `/acquisition/scans/{scan_id}`
+
+Возвращает состояние оркестратора, запись и телеметрию.
+
+### POST `/acquisition/scans/{scan_id}/stage-decision`
+
+После потери stage до старта принимает `{"action":"retry"}`, `manual` или `cancel`. Камера до решения не запускается.
+
+### POST `/acquisition/scans/{scan_id}/stop`
+
+Безопасно останавливает активный проход и сохраняет уже полученные кадры.
+
+### POST `/acquisition/sessions/{session_id}/auto-setup`
+
+Автонастройка: замер освещённости (проходы слайдера A↔B с потоковой камерой
+или статический замер без слайдера) и расчёт экспозиции, усиления, fps и
+скорости слайдера. Возвращает `AutoSetupStatus` (202), дальше опрос по `setup_id`.
+
+```json
+{
+  "camera_settings": { "exposure_us": 15000, "pixel_format": "mono16", "binning": {"horizontal": 1, "vertical": 1},
+                       "roi": {"x": 0, "y": 780, "width": 2048, "height": 272}, "output_name": "scan_001" },
+  "sampling_mode": "lines",      // lines | duration | step
+  "lines": 400,                  // для lines; duration_s — для duration; units_per_line — для step
+  "target_level": 0.75,          // p99.9 как доля диапазона над black level
+  "max_gain_db": 12,
+  "max_fps": null,               // по умолчанию предел записи: mono8 400, mono16 250
+  "probe_mode": "auto",          // auto: sweep при автоматическом слайдере, иначе static
+  "pixel_format": "mono16",      // формат скана; null — оставить из camera_settings
+  "meter_spectrum_only": true,   // мерить свет только на строках 400–1000 нм по калибровке
+  "start_scan": false            // true — сразу запустить скан с рассчитанным планом
+}
+```
+
+В плане `metering_rows` / `metering_range_nm` — на каких строках кадра мерился свет.
+
+`plan.scan_request` — готовый `ScanPlanRequest` для `POST .../scans`.
+
+### GET `/acquisition/auto-setups/{setup_id}` · POST `/acquisition/auto-setups/{setup_id}/cancel`
+
+Состояния: `pending → moving_to_start → probing → planning → completed | failed | cancelled`.
+
+### GET `/acquisition/stage-profile`
+
+Профиль подключённого слайдера (`data/calibration/stage/<device_id>.json`):
+`velocity_ratio` = измеренная скорость / команда, обновляется по каждому
+движению с трассой координат; `units_per_line` / `mm_per_pixel` /
+`mm_per_unit` — калибровка квадратного пикселя (биннинг 1).
+
+Низкоуровневые `/recording/*` endpoints сохранены для совместимости и диагностики, но frontend обычной съёмки использует `/acquisition/*`.
+
+### POST `/acquisition/stage-profile/pixel-aspect`
+
+Калибровка квадратного пикселя по скану плоского предмета известного размера.
+
+```json
+{
+  "source_path": "data/recordings/card_ptfe_002.avi",
+  "object": "id1_card",          // "rectangle" | "round" — тогда нужен size_mm
+  "size_mm": null,               // [длинная, короткая] или [d, d]
+  "long_side": "along",          // длинная сторона вдоль хода | "across" | "auto"
+  "save": true
+}
+```
+
+Ответ: `measurement` (`aspect` = пикселей на строку, `method` edges|moments,
+`width_px`, `height_lines`, `px_per_mm`), `square_units_per_line_1x`,
+`mm_per_pixel_1x`, `mm_per_unit`, `warnings`, `profile` (если `save`).
+В профиль пишутся `units_per_line`, `mm_per_pixel`, `mm_per_unit`.
+422 — предмет не найден целиком или форма не согласуется с размерами.
+
+### POST `/slider/move`
+
+`{"coordinate": -234700, "speed": 20000}` — перемещение в координату внутри
+отрезка A–B (вне его — 422; без A/B — 409). Например, поставить щель над
+мишенью для фокусировки.
+
+### POST `/slider/goto/{point}`
+
+Перемещение в сохранённую точку `a` или `b` командой контроллера `0103`
+(точная остановка на координате). Тело необязательно: `{"speed": 20000}`.
+Пока идёт автоматическое движение, `/slider/jog` и `/slider/points/*`
+возвращают 409; `/slider/stop` прерывает движение.
+
+### POST `/slider/points/{point}`
+
+Сохранить точку `a` или `b` в текущей позиции. Необязательное тело
+`{"coordinate": -95567}` сохраняет заданную координату без движения
+(например, восстановить точки после перезапуска сервера — они хранятся в памяти).
+
+## 4. Низкоуровневая запись
+
+
+A/B сохраняются для каждого слайдера (по `device_id`) в
+`data/settings/hardware.json` и восстанавливаются при следующем подключении.
+`GET /slider/status` тогда возвращает `points_restored_at` (когда точки были
+сохранены; сбрасывается при новой установке точки), а также `last_identifier`
+и `last_name` последнего слайдера — `POST /slider/connect` с этим identifier
+подключает его без отдельного поиска.
 
 ### POST `/recording/start`
 
@@ -237,7 +368,7 @@ WebSocket: `ws://localhost:8000/ws`
 
 ---
 
-## 4. Сборка HSI (Вкладка «Сборка»)
+## 5. Сборка HSI (Вкладка «Сборка»)
 
 ### GET `/hsi/presets`
 
@@ -245,7 +376,26 @@ WebSocket: `ws://localhost:8000/ws`
 
 ### GET `/hsi/calibration`
 
-Текущая калибровка (ROI, wavelengths).
+Профили калибровки. У профиля со спектральной калибровкой есть `spectral`:
+нулевой порядок, коэффициенты дисперсии, найденные линии и
+`derived.recommended_capture_roi` / `rows_for_range` / `nm_per_row_at_center`.
+
+### POST `/hsi/calibration/{profile}/spectral/laser`
+
+Спектральная калибровка по записи с лазером (см. `docs/AUTOMATED_STAGE.md`).
+Синхронно, ~40 с на 650 полных кадров.
+
+```json
+{
+  "source_path": "data/recordings/laser_pass_b2a_frames",
+  "laser_nm": 532,
+  "sensor_offset_y": null,   // первая строка сенсора; из метаданных записи, если есть
+  "save": true               // записать data/calibration/<profile>/spectral_calibration.json
+}
+```
+
+Ответ: `calibration`, `laser_frames` / `frames_total`, `symmetry_error_rows`
+(разница ±1 порядков), `warnings`, `saved_path`. 422 — линии не найдены.
 
 ### POST `/hsi/build`
 
@@ -258,9 +408,30 @@ WebSocket: `ws://localhost:8000/ws`
   "metadata_path": "data/recordings/scan_001_build_params.json",
   "data_source": "video",
   "calibration_profile": "default",
-  "output_name": "hsi_001"
+  "output_name": "hsi_001",
+  "roi_y_start": null,   // null — строки и длины волн из метаданных записи
+  "roi_y_end": null,
+  "dark_current_path": "data/recordings/dark_139ms_1x1.avi",  // запись с крышкой (AVI или _frames)
+  "white_from_scene": true,      // белый = строки скана только с PTFE
+  "white_lines": null,           // или [start, end) строк скана
+  "white_reference_path": null,  // или отдельная запись PTFE
+  "white_reflectance": 0.99,
+  "illumination_field": true,    // карта освещённости по всем пикселям PTFE (лампа неподвижна)
+  "stray_light_correction": true,// вычесть рассеянный свет (строки за 400 нм)
+  "trim_to_motion": true         // только строки движения (без pre/post-roll)
 }
 ```
+
+Для mono16-записей вместо AVI берётся папка `_frames` (16-битные PNG без потерь).
+С тёмным током и белым эталоном куб — коэффициент отражения, uint16 = R × 10000
+(`reflectance scale factor = 10000` в .hdr); ответ `result` содержит
+`reflectance_scale_factor`, `white_reference_lines`, `motion_frames`,
+`illumination_range`, `illumination_fit_rms`, `stray_light_floor`.
+Без белого эталона тёмный ток просто вычитается.
+
+Каналы в результате идут по возрастанию длины волны (`flip_wavelengths`
+применяется сервисом). При заданном `roi_y_*` длины волн пересчитываются по
+`spectral_geometry` записи.
 
 **Response 202:**
 ```json

@@ -98,13 +98,37 @@
 
 ---
 
-## Вне scope v1 (архитектурно заложено)
+## Оркестрация stage — программная итерация
+
+- [x] `AcquisitionSession` и автоматический выбор automated/manual
+- [x] единый `ScanPlan` для технических и экспериментальных проходов
+- [x] `IStageController` и `ScanOrchestrator`
+- [x] one-button scan и ручной fallback
+- [x] обработка потери BLE и сохранение полученных кадров
+- [x] camera/stage telemetry и QC metadata
+- [x] аппаратная проверка A/B, polling и STOP (model 1006, fw 1.0.0)
+- [x] подтверждение команд (ack + повтор) и firmware go-to `0103` вместо jog-цикла
+- [x] скорость: команда = ед. координаты/с (измерено 0.99–1.004), профиль слайдера обучается по трассам
+- [x] автонастройка экспозиции / усиления / fps / скорости по освещённости и длине прохода
+- [x] привязка движения к кадрам (`motion_frame_start/end`), frame ids и `_frame_times.json`
+- [x] спектральная калибровка по лазеру 532 нм (нулевой порядок + 1-й и 2-й порядки): ROI захвата, длина волны каждой строки, порядок каналов
+- [x] замер света только по спектру 400–1000 нм; скан по умолчанию в mono16 без потерь
+- [x] смещение ROI при биннинге (`OffsetX/OffsetY` в пикселях сенсора)
+- [x] калибровка `units_per_line` для квадратного пикселя (скан банковской карты) и перевод координаты в мм
+- [x] коэффициент отражения: тёмный ток (крышка) + белый эталон PTFE из строк скана
+- [x] выезд к началу прохода на travel speed
+- [ ] полный Auto Setup wizard (dark / PTFE ROI / white / experiment)
+- [x] обрезка pre/post-roll по `motion_frame_*` при сборке HSI
+- [ ] фокусировка объектива по краю карты (монитор в UI)
+
+См. [AUTOMATED_STAGE.md](./AUTOMATED_STAGE.md).
+
+## Вне scope v1
 
 | Функция | Интерфейс | Версия |
 |---|---|---|
-| Управление подвижкой | `IStageController` | v2 |
-| Синхронизация скорости линии | `CaptureService.set_line_rate()` | v2 |
-| Моторизованная платформа | `StageController` + hardware driver | v2 |
+| Физическая калибровка скорости в мм/с | empirical profile + calibration | v2 |
+| Hardware trigger синхронизация | camera/stage trigger interface | v2 |
 | Доп. алгоритмы обработки | плагины к `IHsiBuildService` | v2+ |
 | gRPC между сервисами | `shared/proto/` | v2 |
 | Аутентификация | middleware JWT | v2 |
