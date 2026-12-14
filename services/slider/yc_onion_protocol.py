@@ -60,6 +60,7 @@ class MotorStatus:
     battery_percent: int | None
     stored_point_a: int | None
     stored_point_b: int | None
+    battery_raw: int | None = None
 
 
 def crc16_yc(data: bytes) -> int:
@@ -222,6 +223,44 @@ def jog_stop_frame(device_id: bytes) -> Frame:
     return Frame(device_id=device_id, command=CMD_JOG_STOP)
 
 
+def goto_frame(device_id: bytes, target: int, speed: int) -> Frame:
+    """Firmware point-to-point move: drive to ``target`` at ``speed`` and stop.
+
+    Confirmed on model 1006 / firmware 1.0.0: the controller acknowledges with
+    ``8103``, reports ``speed`` as the status velocity while moving, and stops
+    on the exact target coordinate without further commands.
+    """
+
+    if not -(2**31) <= target < 2**31:
+        raise ProtocolError(f"goto target does not fit int32: {target}")
+    if not 0 < speed < 2**31:
+        raise ProtocolError(f"goto speed must be a positive int32: {speed}")
+    return Frame(device_id=device_id, command=CMD_GOTO, payload=pack(">ii", target, speed))
+
+
+def response_command(command: int) -> int:
+    """Return the response command id the controller uses for ``command``."""
+
+    return command | 0x8000
+
+
+def parse_ack_coordinate(frame: Frame) -> int | None:
+    """Extract the coordinate carried by jog/stop/goto acknowledgements.
+
+    Observed payloads (coordinate is the trailing signed int32):
+
+    - ``8101`` jog:  ``0000`` + int32
+    - ``8102`` stop: ``00`` + int32 (coordinate when the stop was accepted)
+    - ``8103`` goto: ``00`` + int32
+    """
+
+    if frame.command not in (0x8101, 0x8102, 0x8103):
+        return None
+    if len(frame.payload) < 5:
+        return None
+    return unpack(">i", frame.payload[-4:])[0]
+
+
 def pass_config_frame(
     device_id: bytes, point_a: int, point_b: int, speed: int
 ) -> Frame:
@@ -282,7 +321,9 @@ def parse_normal_status(frame: Frame) -> MotorStatus:
     return MotorStatus(
         velocity=unpack(">i", frame.payload[3:7])[0],
         coordinate=unpack(">i", frame.payload[7:11])[0],
-        battery_percent=battery if battery <= 100 else None,
+        # Mains-powered units without a battery report 0 while moving normally.
+        battery_percent=battery if 0 < battery <= 100 else None,
         stored_point_a=unpack(">i", frame.payload[12:16])[0],
         stored_point_b=unpack(">i", frame.payload[16:20])[0],
+        battery_raw=battery,
     )

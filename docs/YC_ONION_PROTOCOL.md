@@ -72,7 +72,7 @@ fragment markers are not included.
 | `0002` | request status | empty |
 | `0101` | continuous manual jog | signed int32 speed |
 | `0102` | stop manual jog | empty |
-| `0103` | go to coordinate | target int32 + speed int32 (working interpretation) |
+| `0103` | go to coordinate | target int32 + speed int32 (confirmed: stops exactly on target) |
 | `0201` | start configured A/B pass | 6 bytes; field meanings partly unknown |
 | `0202` | pause configured A/B pass | empty |
 | `0205` | configure A/B pass | 21 bytes; see capture below |
@@ -186,3 +186,31 @@ independent protections:
 - `Аварийный стоп слайдера` is available while disconnected and performs a
   fresh scan, temporary connection, `0102`, and disconnect;
 - every new managed connection sends `0102` before its first status request.
+
+
+## Hardware findings, model 1006 / firmware 1.0.0 (2026-12)
+
+Measured directly with the web controller:
+
+- **Every command is acknowledged** with `cmd | 0x8000`. Payloads: `8101`
+  (jog) `0000` + int32 coordinate, `8102` (stop) `00` + int32 coordinate at
+  the moment of the stop, `8103` (go-to) `00` + int32 start coordinate.
+- **A frame sent while the controller is still processing the previous one is
+  silently dropped** (observed for a status request ~1 ms after a jog, and for
+  jogs ~30 ms after a status response). The driver therefore sends a command
+  only after the previous acknowledgement and retries when no ack arrives
+  within 0.6 s (stop: up to 6 attempts).
+- **Status is answered while moving** (~120 ms round trip), so the position
+  can be traced during a pass.
+- **Speed command = coordinate units per second.** Go-to at 300/800/1000
+  measured 289–300/803/992 u/s; a 2500-unit pass at 800 took 3.112 s
+  (expected 3.125 s). Motion starts ~0.14–0.2 s after the command.
+- **Go-to `0103`** drives at the commanded speed and stops exactly on the
+  target (error 0 in every test). Stop `0102` interrupts a go-to.
+- Jog coasts ≈ 0.06 s × speed after stop.
+- Units without a battery (mains adapter) report battery byte `0`; the
+  service reports `external_power: true` instead of a low battery.
+
+The automated controller uses go-to for both positioning and the scan pass;
+continuous jog is only used for manual point setup behind the heartbeat
+watchdog.

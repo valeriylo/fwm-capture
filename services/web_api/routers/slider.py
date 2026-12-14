@@ -74,11 +74,66 @@ async def slider_emergency_stop(request: Request) -> SliderStatus:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
+class SliderPointRequest(BaseModel):
+    coordinate: int | None = Field(
+        default=None,
+        description="Store this coordinate instead of the current position (e.g. to restore points after a restart)",
+    )
+
+
 @router.post("/points/{point}", response_model=SliderStatus)
 async def slider_set_point(
-    request: Request, point: Literal["a", "b"]
+    request: Request,
+    point: Literal["a", "b"],
+    body: SliderPointRequest | None = None,
 ) -> SliderStatus:
+    coordinate = body.coordinate if body is not None else None
     try:
-        return await request.app.state.slider_service.set_point(point)
+        return await request.app.state.slider_service.set_point(point, coordinate)
     except (RuntimeError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+class SliderGotoRequest(BaseModel):
+    speed: int = Field(default=20000, ge=1, le=74800)
+
+
+class SliderMoveRequest(BaseModel):
+    coordinate: int
+    speed: int = Field(default=20000, ge=1, le=74800)
+
+
+@router.post("/move", response_model=SliderStatus)
+async def slider_move(request: Request, body: SliderMoveRequest) -> SliderStatus:
+    """Drive to a coordinate inside the A–B stretch (e.g. park the slit over a target)."""
+
+    service = request.app.state.slider_service
+    status = await service.get_status(refresh=False)
+    if status.point_a is None or status.point_b is None:
+        raise HTTPException(status_code=409, detail="Сначала задайте точки A и B")
+    low, high = sorted((status.point_a, status.point_b))
+    if not low <= body.coordinate <= high:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Координата {body.coordinate} вне отрезка A–B [{low}, {high}]",
+        )
+    try:
+        await service.move_to(body.coordinate, body.speed)
+    except (RuntimeError, ValueError, TimeoutError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return await service.get_status(refresh=True)
+
+
+@router.post("/goto/{point}", response_model=SliderStatus)
+async def slider_goto_point(
+    request: Request,
+    point: Literal["a", "b"],
+    body: SliderGotoRequest | None = None,
+) -> SliderStatus:
+    """Drive to a stored point with the firmware go-to command (exact stop)."""
+
+    speed = body.speed if body is not None else 20000
+    try:
+        return await request.app.state.slider_service.goto_point(point, speed)
+    except (RuntimeError, ValueError, TimeoutError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
