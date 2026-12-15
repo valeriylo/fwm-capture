@@ -688,9 +688,9 @@ Body: `measurement_ids`, `minimum_nm`, `maximum_nm`, `channels`, `direction`
 
 ### GET `/hsi/{hsi_id}/band/{index}`
 
-Один спектральный канал (PNG/JPEG для отображения).
-
-**Query:** `?format=png&normalize=true`
+Один спектральный канал, PNG 8 бит. Растяжка линейная между 1-м и 99-м
+процентилями канала, чтобы один горячий или пересвеченный пиксель не делал
+весь канал тёмным.
 
 ### GET `/hsi/{hsi_id}/spectrum`
 
@@ -710,19 +710,36 @@ Body: `measurement_ids`, `minimum_nm`, `maximum_nm`, `channels`, `direction`
 
 ### POST `/hsi/{hsi_id}/rgb`
 
-Цветосинтез (через библиотеку ComplexData / simplified).
+Цветное изображение куба, ответ — PNG (`services/hsi/rgb.py`).
 
-**Body:**
 ```json
-{
-  "mode": "simplified",
-  "r_band": 650,
-  "g_band": 550,
-  "b_band": 450
-}
+{ "mode": "natural", "brightness": 1.0 }
+{ "mode": "wavelengths", "wavelengths_nm": [640, 550, 460], "window_nm": 10, "brightness": 1.0 }
+{ "mode": "bands", "r_band": 80, "g_band": 50, "b_band": 20 }
+{ "mode": "simplified" }
 ```
 
-**Response:** URL или base64 PNG
+- `natural` — естественный цвет: спектр через кривые CIE 1931 → sRGB,
+  идеальный белый отражатель нейтрален.
+- `wavelengths` — R, G, B = среднее каналов в окне ±`window_nm`/2 вокруг
+  заданных длин волн (без каналов в окне — ближайший). Вне диапазона куба — 400.
+- `bands` — R, G, B по индексам каналов.
+- `simplified` — старый предпросмотр CSBS без изменений: 500/550/650 нм в
+  порядке R/G/B (красный и синий переставлены), одна растяжка min/max.
+
+Кроме `simplified`: куб отражения (`reflectance scale factor` в `.hdr`)
+показывается в фиксированной шкале, отражение 1.0 = белый; куб без
+отражения — белым становится 99.5-й процентиль каждого канала. `brightness`
+(0–16) умножает до кривой sRGB.
+
+### GET `/hsi/rgb-presets`
+
+Пресеты для интерфейса: `natural`, `rgb` (640/550/460), `cir`
+(800/650/550, растительность красная), `nir` (950/850/750). У каждого
+`label`, `mode`, `wavelengths_nm`, `description`.
+
+`GET /hsi/{hsi_id}/info` отдаёт `reflectance_scale_factor` (null у куба без
+отражения).
 
 ### POST `/hsi/{hsi_id}/export`
 

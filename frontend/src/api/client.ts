@@ -22,6 +22,8 @@ import type {
   Binning,
   AcquisitionSession,
   QuicklookInfo,
+  RgbPresetInfo,
+  RgbSynthesisRequest,
   SessionBuildRequest,
   SessionDarkRequest,
   CameraProperty,
@@ -305,17 +307,23 @@ export const api = {
   getHsiInfo: (hsiId: string) => request<HsiInfo>(`/hsi/${encodeURIComponent(hsiId)}/info`),
   hsiBandUrl: (hsiId: string, bandIndex: number) =>
     `${API}/hsi/${encodeURIComponent(hsiId)}/band/${bandIndex}`,
-  fetchHsiRgb: async (
-    hsiId: string,
-    body: { mode: 'simplified' | 'bands'; r_band?: number; g_band?: number; b_band?: number },
-  ) => {
+  getRgbPresets: () => request<RgbPresetInfo[]>('/hsi/rgb-presets'),
+  fetchHsiRgb: async (hsiId: string, body: RgbSynthesisRequest, signal?: AbortSignal) => {
     const response = await fetch(`${API}/hsi/${encodeURIComponent(hsiId)}/rgb`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      signal,
     })
     if (!response.ok) {
-      throw new Error('RGB synthesis failed')
+      let detail = 'Ошибка цветосинтеза'
+      try {
+        const payload = await response.json()
+        if (typeof payload.detail === 'string') detail = payload.detail
+      } catch {
+        /* not JSON */
+      }
+      throw new Error(detail)
     }
     return response.blob()
   },

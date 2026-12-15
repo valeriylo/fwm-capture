@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from services.hsi import rgb as rgb_synthesis
 from services.hsi.color import synthesize_rgb
 from services.hsi.formats import load_cube
 from shared.paths import HSI_DIR
@@ -97,15 +98,23 @@ def hsi_to_info(hsi_id: str, path: Path, hsi) -> HsiInfo:
         width=int(hsi.data.shape[1]) if hsi.data is not None else 0,
         height=int(hsi.data.shape[0]) if hsi.data is not None else 0,
         wavelengths_nm=wavelengths,
+        reflectance_scale_factor=rgb_synthesis.reflectance_scale_of(hsi),
     )
 
 
+# Single-band view: linear stretch between these percentiles. Min/max let one
+# hot or clipped pixel (65535) squeeze the whole band into a few grey levels.
+BAND_STRETCH_PERCENTILES = (1.0, 99.0)
+
+
 def _normalize_band(band: np.ndarray) -> np.ndarray:
-    band = band.astype(np.float64)
-    lo, hi = float(band.min()), float(band.max())
+    band = np.nan_to_num(band.astype(np.float64), nan=0.0, posinf=0.0, neginf=0.0)
+    lo, hi = (float(value) for value in np.percentile(band, BAND_STRETCH_PERCENTILES))
+    if hi <= lo:
+        lo, hi = float(band.min()), float(band.max())
     if hi <= lo:
         return np.zeros_like(band, dtype=np.uint8)
-    return ((band - lo) / (hi - lo) * 255).astype(np.uint8)
+    return (np.clip((band - lo) / (hi - lo), 0, 1) * 255).astype(np.uint8)
 
 
 def band_to_png(hsi, band_index: int) -> bytes:
@@ -127,16 +136,20 @@ def synthesize_rgb_png(hsi, request: RgbSynthesisRequest) -> bytes:
     if request.mode == "simplified":
         rgb8 = synthesize_rgb(hsi)
     else:
-        bands = hsi.data.shape[2]
-        for name, idx in ("r", request.r_band), ("g", request.g_band), ("b", request.b_band):
-            if idx is None:
-                raise ValueError(f"{name}_band is required for bands mode")
-            if idx < 0 or idx >= bands:
-                raise IndexError(f"{name}_band out of range: {idx}")
-        r = _normalize_band(hsi.data[:, :, request.r_band])
-        g = _normalize_band(hsi.data[:, :, request.g_band])
-        b = _normalize_band(hsi.data[:, :, request.b_band])
-        rgb8 = np.dstack([r, g, b])
+        if request.mode == "natural":
+            weights = rgb_synthesis.natural_weights(hsi.wavelengths or [])
+        elif request.mode == "wavelengths":
+            if not request.wavelengths_nm:
+                raise ValueError("wavelengths_nm (R, G, B в нм) обязательны для режима wavelengths")
+            weights = rgb_synthesis.wavelength_weights(hsi.wavelengths or [], request.wavelengths_nm, request.window_nm)
+        else:
+            weights = rgb_synthesis.band_weights(hsi.data.shape[2], (request.r_band, request.g_band, request.b_band))
+        rgb8 = rgb_synthesis.render_rgb(
+            hsi.data,
+            weights,
+            reflectance_scale=rgb_synthesis.reflectance_scale_of(hsi),
+            brightness=request.brightness,
+        )
 
     buffer = io.BytesIO()
     Image.fromarray(rgb8, mode="RGB").save(buffer, format="PNG")

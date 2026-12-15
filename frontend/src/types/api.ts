@@ -462,6 +462,26 @@ export interface BuildJobStatus {
   kind?: 'cube' | 'quicklook'
 }
 
+/** POST /hsi/{id}/rgb (shared/schemas/hsi.py: RgbSynthesisRequest). */
+export interface RgbSynthesisRequest {
+  mode: 'simplified' | 'bands' | 'natural' | 'wavelengths'
+  r_band?: number
+  g_band?: number
+  b_band?: number
+  /** wavelengths mode: R, G, B centres in nm */
+  wavelengths_nm?: [number, number, number]
+  window_nm?: number
+  brightness?: number
+}
+
+export interface RgbPresetInfo {
+  id: string
+  label: string
+  mode: 'natural' | 'wavelengths'
+  wavelengths_nm?: [number, number, number] | null
+  description: string
+}
+
 export interface HsiInfo {
   hsi_id: string
   hsi_path: string

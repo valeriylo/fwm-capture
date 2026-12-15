@@ -205,7 +205,33 @@ class ExportResult(BaseModel):
 
 
 class RgbSynthesisRequest(BaseModel):
-    mode: Literal["simplified", "bands"] = "simplified"
+    """Colour image of a cube (services/hsi/rgb.py; "simplified" is services/hsi/color.py).
+
+    - ``natural``: true colour through the CIE 1931 colour-matching functions.
+    - ``wavelengths``: R, G, B = mean of the bands within ±window/2 of ``wavelengths_nm``.
+    - ``bands``: R, G, B = the bands with these indices.
+    - ``simplified``: the legacy CSBS preview, unchanged (500/550/650 nm in
+      R/G/B order, one global min/max). Kept for compatibility only.
+
+    Except ``simplified``, reflectance cubes use a fixed scale (reflectance 1
+    = white) and raw cubes a per-channel 99.5th percentile; ``brightness``
+    multiplies before the sRGB curve.
+    """
+
+    mode: Literal["simplified", "bands", "natural", "wavelengths"] = "simplified"
     r_band: int | None = None
     g_band: int | None = None
     b_band: int | None = None
+    wavelengths_nm: list[float] | None = Field(
+        None, min_length=3, max_length=3, description="wavelengths mode: R, G, B centres in nm"
+    )
+    window_nm: float = Field(10.0, ge=0, le=100, description="wavelengths mode: band window per channel")
+    brightness: float = Field(1.0, gt=0, le=16, description="Multiplier before the sRGB curve")
+
+
+class RgbPresetInfo(BaseModel):
+    id: str
+    label: str
+    mode: Literal["natural", "wavelengths"]
+    wavelengths_nm: list[float] | None = None
+    description: str = ""

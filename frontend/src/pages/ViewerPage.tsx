@@ -12,14 +12,14 @@ import {
   Stack,
   Tab,
   Tabs,
-  TextField,
   Typography,
 } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useSessionState, useSessionRef } from '../hooks/useSessionState'
 import { api } from '../api/client'
+import { RgbComposer } from '../components/RgbComposer'
 
 export function ViewerPage() {
   const [params] = useSearchParams()
@@ -29,11 +29,6 @@ export function ViewerPage() {
   const [selectedId, setSelectedId] = useSessionState('viewer', 'selectedId', '')
   const [viewTab, setViewTab] = useSessionState('viewer', 'viewTab', 0)
   const [bandIndex, setBandIndex] = useSessionState('viewer', 'bandIndex', 0)
-  const [rBand, setRBand] = useSessionState('viewer', 'rBand', 0)
-  const [gBand, setGBand] = useSessionState('viewer', 'gBand', 0)
-  const [bBand, setBBand] = useSessionState('viewer', 'bBand', 0)
-  const [rgbUrl, setRgbUrl] = useState<string | null>(null)
-  const [rgbError, setRgbError] = useState<string | null>(null)
 
   const { data: files } = useQuery({
     queryKey: ['hsi-files'],
@@ -68,19 +63,8 @@ export function ViewerPage() {
     const signature = `${hsiInfo.hsi_id}:${hsiInfo.hsi_path}:${hsiInfo.bands}`
     if (initializedCube.current === signature) return
     initializedCube.current = signature
-    setRgbUrl(null)
-    const mid = Math.floor(hsiInfo.bands / 2)
-    setBandIndex(mid)
-    setRBand(Math.min(hsiInfo.bands - 1, Math.floor(hsiInfo.bands * 0.7)))
-    setGBand(mid)
-    setBBand(Math.floor(hsiInfo.bands * 0.2))
-  }, [hsiInfo, initializedCube, setBandIndex, setRBand, setGBand, setBBand])
-
-  useEffect(() => {
-    return () => {
-      if (rgbUrl) URL.revokeObjectURL(rgbUrl)
-    }
-  }, [rgbUrl])
+    setBandIndex(Math.floor(hsiInfo.bands / 2))
+  }, [hsiInfo, initializedCube, setBandIndex])
 
   const bandImageUrl =
     activeId && hsiInfo ? `${api.hsiBandUrl(activeId, bandIndex)}?t=${bandIndex}&source=${encodeURIComponent(hsiInfo.hsi_path)}` : ''
@@ -89,23 +73,6 @@ export function ViewerPage() {
     hsiInfo && hsiInfo.wavelengths_nm[bandIndex] != null
       ? `${hsiInfo.wavelengths_nm[bandIndex].toFixed(1)} nm`
       : `канал ${bandIndex}`
-
-  const renderRgb = async (mode: 'simplified' | 'bands') => {
-    if (!activeId) return
-    setRgbError(null)
-    try {
-      const blob = await api.fetchHsiRgb(
-        activeId,
-        mode === 'simplified'
-          ? { mode: 'simplified' }
-          : { mode: 'bands', r_band: rBand, g_band: gBand, b_band: bBand },
-      )
-      if (rgbUrl) URL.revokeObjectURL(rgbUrl)
-      setRgbUrl(URL.createObjectURL(blob))
-    } catch (err) {
-      setRgbError(err instanceof Error ? err.message : 'Ошибка синтеза RGB')
-    }
-  }
 
   return (
     <Stack spacing={3}>
@@ -138,6 +105,7 @@ export function ViewerPage() {
               {hsiInfo.width}×{hsiInfo.height}, {hsiInfo.bands} каналов
               {hsiInfo.wavelengths_nm.length > 0 &&
                 `, λ ${hsiInfo.wavelengths_nm[0].toFixed(0)}–${hsiInfo.wavelengths_nm.at(-1)?.toFixed(0)} nm`}
+              {hsiInfo.reflectance_scale_factor ? ', отражение' : ''}
             </Typography>
           )}
 
@@ -179,27 +147,7 @@ export function ViewerPage() {
                 </Stack>
               )}
 
-              {viewTab === 1 && (
-                <Stack spacing={2}>
-                  <Button variant="contained" onClick={() => renderRgb('simplified')}>
-                    Упрощённый RGB
-                  </Button>
-
-                  <Typography variant="subtitle2">RGB по индексам каналов</Typography>
-                  <TextField label="R канал" type="number" value={rBand} onChange={(e) => setRBand(Number(e.target.value))} />
-                  <TextField label="G канал" type="number" value={gBand} onChange={(e) => setGBand(Number(e.target.value))} />
-                  <TextField label="B канал" type="number" value={bBand} onChange={(e) => setBBand(Number(e.target.value))} />
-                  <Button variant="outlined" onClick={() => renderRgb('bands')}>
-                    Собрать RGB
-                  </Button>
-                  {rgbError && <Alert severity="error">{rgbError}</Alert>}
-                  {rgbUrl && (
-                    <Box sx={{ bgcolor: '#111', borderRadius: 2, p: 1, textAlign: 'center' }}>
-                      <img src={rgbUrl} alt="rgb" style={{ maxWidth: '100%', maxHeight: 480 }} />
-                    </Box>
-                  )}
-                </Stack>
-              )}
+              {viewTab === 1 && <RgbComposer key={hsiInfo.hsi_id} info={hsiInfo} />}
             </>
           )}
         </CardContent>

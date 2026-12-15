@@ -21,6 +21,7 @@ from shared.schemas.hsi import (
     BuildParams,
     HsiInfo,
     QuicklookInfo,
+    RgbPresetInfo,
     RgbSynthesisRequest,
     SpectralLaserCalibrationRequest,
 )
@@ -52,6 +53,24 @@ def list_presets():
             },
         ]
     }
+
+
+@router.get("/rgb-presets", response_model=list[RgbPresetInfo])
+def list_rgb_presets() -> list[RgbPresetInfo]:
+    """Colour presets for POST /{hsi_id}/rgb (services/hsi/rgb.py: PRESETS)."""
+
+    from services.hsi.rgb import PRESETS
+
+    return [
+        RgbPresetInfo(
+            id=preset.id,
+            label=preset.label,
+            mode=preset.mode,
+            wavelengths_nm=list(preset.wavelengths_nm) if preset.wavelengths_nm else None,
+            description=preset.description,
+        )
+        for preset in PRESETS
+    ]
 
 
 @router.get("/calibration")
