@@ -1,0 +1,108 @@
+// Milestone 4: scan step states (utils/scanSteps.ts), the focus measure
+// (utils/focusMetric.ts) and the rig calibration labels (constants/calibration.ts).
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const vm = require('node:vm')
+const root = process.argv[2]
+const ts = require(path.join(root, 'frontend/node_modules/typescript'))
+
+function load(relative) {
+  const source = fs.readFileSync(path.join(root, relative), 'utf8')
+  const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const module = { exports: {} }
+  vm.runInNewContext(compiled, { module, exports: module.exports, Float32Array, Math, Date })
+  return module.exports
+}
+
+const { deriveSteps, suggestedStep } = load('frontend/src/utils/scanSteps.ts')
+const base = {
+  cameraConnected: false, sliderConnected: false, pointsReady: false, rangeMm: null, rangeUnits: null,
+  sceneConfirmed: false, focusConfirmed: false, autoSetupRunning: false, plan: null, settingsOverridden: false,
+  dark: null, scan: { running: false, fraction: null, completed: 0 }, build: { state: 'none', fraction: null },
+}
+const byId = (facts) => Object.fromEntries(deriveSteps({ ...base, ...facts }).map((step) => [step.id, step]))
+
+// Nothing connected: the first step is open, and says what is missing.
+let steps = byId({})
+assert.deepEqual(Object.keys(steps), ['hardware', 'scene', 'range', 'focus', 'autosetup', 'dark', 'scan', 'build', 'view'])
+assert.equal(steps.hardware.state, 'todo')
+assert.equal(steps.hardware.detail, 'нет камеры')
+assert.equal(suggestedStep(deriveSteps(base)), 'hardware')
+assert.equal(byId({ cameraConnected: true }).hardware.detail, 'нет слайдера')
+assert.equal(byId({ cameraConnected: true }).hardware.state, 'warn')
+
+// Connected, A and B set: the distance is shown in mm when the slider scale is known.
+const ready = { cameraConnected: true, sliderConnected: true, pointsReady: true, rangeMm: 201.6, rangeUnits: 531308 }
+steps = byId(ready)
+assert.equal(steps.hardware.state, 'done')
+assert.equal(steps.range.detail, '202 мм')
+assert.equal(byId({ ...ready, rangeMm: null }).range.detail, '531308 ед.')
+assert.equal(suggestedStep(deriveSteps({ ...base, ...ready })), 'scene')
+
+// Manual checks count as done once auto-setup has a plan.
+const plan = { exposure_us: 190000, gain_db: 6.9, fps: 5 }
+steps = byId({ ...ready, plan })
+assert.equal(steps.scene.state, 'done')
+assert.equal(steps.focus.state, 'done')
+assert.equal(steps.autosetup.detail, '190 мс · 5 fps')
+assert.equal(byId({ ...ready, plan, settingsOverridden: true }).autosetup.state, 'warn')
+
+// Something running is the step to open.
+assert.equal(suggestedStep(deriveSteps({ ...base, ...ready, autoSetupRunning: true })), 'autosetup')
+steps = byId({ ...ready, plan, scan: { running: true, fraction: 0.61, completed: 0 } })
+assert.equal(steps.scan.state, 'active')
+assert.equal(steps.scan.detail, '61 %')
+assert.equal(suggestedStep(deriveSteps({ ...base, ...ready, plan, scan: { running: true, fraction: 0.61, completed: 0 } })), 'scan')
+
+// The dark is valid only for the current settings.
+assert.equal(byId({ dark: { state: 'completed', frames: 35, fits: true } }).dark.detail, '35 кадров')
+assert.equal(byId({ dark: { state: 'completed', frames: 35, fits: false } }).dark.state, 'warn')
+assert.equal(byId({ dark: { state: 'recording', frames: 12, fits: false } }).dark.state, 'active')
+
+// After the build, the next step is the view.
+const built = { ...base, ...ready, plan, sceneConfirmed: true, focusConfirmed: true, dark: { state: 'completed', frames: 35, fits: true },
+  scan: { running: false, fraction: null, completed: 2 }, build: { state: 'done', fraction: 1 } }
+steps = byId(built)
+assert.equal(steps.scan.detail, '2 скана')
+assert.equal(steps.build.state, 'done')
+assert.equal(suggestedStep(deriveSteps(built)), 'view')
+assert.equal(byId({ build: { state: 'running', fraction: 0.4 } }).build.detail, '40 %')
+
+// Focus measure: sharp detail scores higher than the same scene blurred, and
+// the score does not change with brightness.
+const { slitSharpness } = load('frontend/src/utils/focusMetric.ts')
+const width = 200, height = 20
+const scene = (blur, gain = 1) => {
+  const grey = new Float32Array(width * height)
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      let sum = 0, count = 0
+      for (let k = -blur; k <= blur; k += 1) {
+        const xx = Math.min(width - 1, Math.max(0, x + k))
+        sum += Math.floor(xx / 8) % 2 ? 200 : 60
+        count += 1
+      }
+      grey[y * width + x] = gain * sum / count
+    }
+  }
+  return grey
+}
+const sharp = slitSharpness(scene(0), width, height)
+const soft = slitSharpness(scene(3), width, height)
+assert.ok(sharp > soft * 2, `sharp ${sharp} vs soft ${soft}`)
+assert.ok(Math.abs(slitSharpness(scene(0, 0.5), width, height) - sharp) / sharp < 1e-6)
+assert.equal(slitSharpness(new Float32Array(width * height), width, height), null)
+
+// The rig's laser calibration is named as such, never as "default".
+const calibration = load('frontend/src/constants/calibration.ts')
+const laser = { lines: [{ order: 0, used_in_fit: false, wavelength_nm: 0 }, { order: -2, used_in_fit: true, wavelength_nm: 1064 }],
+  created_at: '2026-12-14T08:41:23Z', range_nm: [400, 1000], derived: { rows_for_range: [789, 1040] } }
+assert.match(calibration.describeLaserCalibration(laser), /^лазер 532 нм · \d\d\.\d\d\.2026$/)
+assert.equal(calibration.calibrationProfileLabel({ name: 'default', spectral: laser }), 'Калибровка установки (лазер)')
+assert.equal(calibration.calibrationProfileLabel({ name: 'default', spectral: laser, display_name: 'Стенд 2' }), 'Стенд 2')
+assert.equal(calibration.calibrationProfileLabel({ name: 'default_2x2', display_name: 'Стандартная · биннинг 2×2' }), 'Стандартная · биннинг 2×2')
+assert.equal(calibration.rigLaserCalibration([{ name: 'default_1x1' }, { name: 'default', spectral: laser }]), laser)
+assert.equal(calibration.rigLaserCalibration([{ name: 'default' }]), null)
+
+console.log('scan steps, focus measure and calibration label checks passed')

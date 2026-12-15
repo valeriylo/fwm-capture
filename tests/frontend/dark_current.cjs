@@ -92,6 +92,7 @@ function harness(ComponentFile, componentName, extraImports = {}) {
   const imports = { react, '@mui/material': mui, '@tanstack/react-query': queries,
     '../hooks/useSessionState': { useSessionState: (_page, _field, initial) => react.useState(initial), useSessionRef: (_page, _field, initial) => react.useRef(initial) },
     '../api/client': { api }, '../constants/capture': load('frontend/src/constants/capture.ts'),
+    '../constants/calibration': load('frontend/src/constants/calibration.ts'),
     '../hooks/useDebouncedValue': { useDebouncedValue: value => debounceReady ? value : 'previous inputs' },
     '../hooks/useCalibrationProfile': { useCalibrationProfile: () => ({ profile: 'recorded', setProfile: () => {} }), calibrationDirectionCaption: () => '' },
     '../hooks/useSpectralRows': { useSpectralRows: () => ({ rows: { start: 1, end: 2 }, valid: true }) },
@@ -381,10 +382,15 @@ function harness(ComponentFile, componentName, extraImports = {}) {
   assert.equal(previewEnabled, false)
   assert.equal(button(tree, 'Начать съёмку').props.disabled, true)
   assert.equal(select(tree, 'Глубина цвета').props.disabled, true)
-  const connection = harness('frontend/src/pages/ConnectionPage.tsx', 'ConnectionPage', { '../components/ZifonConnection': { ZifonConnection: () => null } })
-  assert.equal(button(connection.render(), 'Отключить').props.disabled, false)
-  connection.camera.dark_current_active = true
-  assert.equal(button(connection.render(), 'Отключить').props.disabled, true)
+  // The camera cannot be disconnected while it records dark current
+  // (components/rig/CameraPanel, shared by «Оборудование» and the scan step).
+  const { CameraPanel } = load('frontend/src/components/rig/CameraPanel.tsx', { '@mui/material': mui })
+  const hardware = { cameraStatus: { connected: true, dark_current_active: false }, cameraError: null, serial: '',
+    setSerial: () => {}, setSerialTouched: () => {}, rememberedSerial: null,
+    connectCamera: { isPending: false, mutate: () => {} }, disconnectCamera: { isPending: false, mutate: () => {} } }
+  assert.equal(button(CameraPanel({ hw: hardware }), 'Отключить').props.disabled, false)
+  hardware.cameraStatus.dark_current_active = true
+  assert.equal(button(CameraPanel({ hw: hardware }), 'Отключить').props.disabled, true)
   const draft = { objectId: 'ref', exposure: 10000, gain: 4, pixelFormat: 'mono8', binningId: '1x1',
     frame: { width: 2048, height: 1536 }, region: { x_start: 0, x_end: 100, y_start: 10, y_end: 100 },
     searchRegion: { y_start: 10, y_end: 100 }, searchConfirmed: true, usePeaks: true,

@@ -1,5 +1,4 @@
 import LinearScaleIcon from '@mui/icons-material/LinearScale'
-import { useEffect, useState } from 'react'
 import MenuIcon from '@mui/icons-material/Menu'
 import CameraAltIcon from '@mui/icons-material/CameraAlt'
 import BuildIcon from '@mui/icons-material/Build'
@@ -8,40 +7,87 @@ import TuneIcon from '@mui/icons-material/Tune'
 import Brightness3Icon from '@mui/icons-material/Brightness3'
 import LinkIcon from '@mui/icons-material/Link'
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined'
+import ThreeSixtyIcon from '@mui/icons-material/ThreeSixty'
+import { useEffect, useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
 import {
-  AppBar, Box, Button, Chip, Container, Dialog, DialogActions, DialogContent,
-  DialogTitle, FormControl, FormControlLabel, FormLabel, IconButton,
-  Alert, LinearProgress, Menu, MenuItem, Radio, RadioGroup, Stack, Tab, Tabs, TextField, Toolbar, Tooltip, Typography, useMediaQuery,
+  Box, Button, Container, Dialog, DialogActions, DialogContent, DialogTitle, Drawer, FormControl,
+  FormControlLabel, FormLabel, IconButton, Alert, LinearProgress, Radio, RadioGroup, Stack, TextField,
+  Typography, useMediaQuery,
 } from '@mui/material'
 import { useTheme } from '@mui/material/styles'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Link, Outlet, useLocation } from 'react-router-dom'
 import { api } from '../api/client'
 import { chooseOutputDirectory, hasFolderPicker } from '../utils/desktop'
 import { useAppearance } from '../hooks/useAppearance'
 import { NetworkSettings } from './NetworkSettings'
 import { ZifonControl } from './ZifonControl'
+import { ShellSlotsContext } from './shell/shellSlotsContext'
+import { StatusBar } from './shell/StatusBar'
 import universityDarkLogo from '../assets/samara-university-dark.svg'
 import universityLightLogo from '../assets/samara-university-light.svg'
 
-const tabs = [
-  { path: '/connection', label: 'Подключение', icon: <LinkIcon fontSize="small" /> },
-  { path: '/calibration', label: 'Калибровка', icon: <TuneIcon fontSize="small" /> },
-  { path: '/scan', label: 'Скан слайдером', icon: <LinearScaleIcon fontSize="small" /> },
-  { path: '/capture', label: 'Съёмка', icon: <CameraAltIcon fontSize="small" /> },
-  { path: '/dark-current', label: 'Темновые токи', icon: <Brightness3Icon fontSize="small" /> },
-  { path: '/build', label: 'Сборка HSI', icon: <BuildIcon fontSize="small" /> },
+interface Section { path: string; label: string; icon: ReactNode }
+
+/** The scanner workflow and its results. */
+const MAIN_SECTIONS: Section[] = [
+  { path: '/scan', label: 'Скан', icon: <LinearScaleIcon fontSize="small" /> },
   { path: '/viewer', label: 'Просмотр', icon: <VisibilityIcon fontSize="small" /> },
 ]
+/**
+ * «Установка»: the rig and the tools behind the scan steps. Rarely needed
+ * during a scan, so they sit below the steps; nothing from the old tabs was
+ * removed.
+ */
+const RIG_SECTIONS: Section[] = [
+  { path: '/connection', label: 'Оборудование', icon: <LinkIcon fontSize="small" /> },
+  { path: '/calibration', label: 'Калибровка', icon: <TuneIcon fontSize="small" /> },
+  { path: '/build', label: 'Сборка вручную', icon: <BuildIcon fontSize="small" /> },
+  { path: '/dark-current', label: 'Профили тёмного тока', icon: <Brightness3Icon fontSize="small" /> },
+  { path: '/capture', label: 'Ручная съёмка', icon: <CameraAltIcon fontSize="small" /> },
+]
+const ALL_SECTIONS = [...MAIN_SECTIONS, ...RIG_SECTIONS]
+const SIDEBAR_WIDTH = 264
+
+/** Pages laid out edge to edge in the content area (their own panes). */
+const FULL_BLEED = ['/scan']
+const WIDE = ['/capture', '/dark-current', '/calibration']
+
+function NavItem({ section, active, onClick }: { section: Section; active: boolean; onClick?: () => void }) {
+  return (
+    <Box
+      component={Link}
+      to={section.path}
+      onClick={onClick}
+      aria-current={active ? 'page' : undefined}
+      sx={{
+        display: 'flex', alignItems: 'center', gap: 1.25, minHeight: 32, px: 1, borderRadius: 1.5,
+        color: active ? 'text.primary' : 'text.secondary', textDecoration: 'none', fontSize: 14,
+        fontWeight: active ? 600 : 400, bgcolor: active ? 'action.selected' : 'transparent',
+        '&:hover': { bgcolor: 'action.hover', color: 'text.primary' },
+        '& svg': { opacity: 0.8 },
+      }}
+    >
+      {section.icon}
+      {section.label}
+    </Box>
+  )
+}
 
 export function Layout() {
   const theme = useTheme()
+  const desktop = useMediaQuery(theme.breakpoints.up('md'))
   const mobile = useMediaQuery(theme.breakpoints.down('sm'))
-  const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null)
   const location = useLocation()
-  const navigate = useNavigate()
-  const current = tabs.findIndex((t) => location.pathname.startsWith(t.path))
   const { mode, setMode } = useAppearance()
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [sidebarSlot, setSidebarSlot] = useState<HTMLElement | null>(null)
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null)
+  const slots = useMemo(() => ({ sidebar: sidebarSlot, header: headerSlot }), [sidebarSlot, headerSlot])
+  const current = ALL_SECTIONS.find((section) => location.pathname.startsWith(section.path))
+  useEffect(() => setDrawerOpen(false), [location.pathname])
+
   const [settingsOpen, setSettingsOpen] = useState(() => new URLSearchParams(location.search).has('network'))
   const [zifonOpen, setZifonOpen] = useState(false)
   const [folderPicker, setFolderPicker] = useState(hasFolderPicker)
@@ -79,71 +125,80 @@ export function Layout() {
     } catch { setFolderMessage({ severity: 'error', text: 'Не удалось открыть выбор папки. Введите путь вручную.' }) }
     finally { setChoosingFolder(false) }
   }
-  const { data: status } = useQuery({
-    queryKey: ['camera-status'], queryFn: api.getCameraStatus, refetchInterval: 2000,
-  })
-  const hasStatus = status?.connected || status?.preview_active || status?.dark_current_active || status?.recording_active
-
-  return (
-    <Box sx={{ minHeight: '100dvh', bgcolor: 'background.default' }}>
-      <AppBar position="sticky" color="transparent" elevation={0}
-        sx={{ bgcolor: 'background.paper', backgroundImage: 'none', color: 'text.primary', pt: 'env(safe-area-inset-top)' }}>
-        <Toolbar sx={{ gap: 1, flexWrap: 'wrap', py: { xs: 1, sm: 1.5 }, minHeight: { xs: 64, sm: 80 } }}>
-          <Box sx={{ display: 'flex', flex: 1, minWidth: 0, gap: { xs: 1, sm: 2 },
-            flexDirection: { xs: 'column', sm: 'row' }, alignItems: { xs: 'flex-start', sm: 'center' } }}>
-            <Box component="img" src={mode === 'dark' ? universityDarkLogo : universityLightLogo}
-              alt="Самарский университет" width={293} height={40}
-              sx={{ width: { xs: 140, sm: 220 }, height: 'auto', flexShrink: 0 }} />
-            <Typography component="h1" variant="h6" sx={{ minWidth: 0, fontWeight: 700, lineHeight: 1.25,
-              fontSize: { xs: 16, sm: 22 }, borderLeft: { xs: 0, sm: 1 }, borderColor: 'divider', pl: { xs: 0, sm: 2 } }}>
-              Monitor Capture{' '}
-              <Box component="span" sx={{ display: { xs: 'none', sm: 'block' }, fontSize: { xs: 12, sm: 14 }, fontWeight: 400,
-                color: 'text.secondary', mt: 0.5 }}>by Samara University</Box>
-            </Typography>
+  const sidebarBg = mode === 'dark' ? '#0e0f11' : '#f0f1f4'
+  const sidebar = (
+    <Box
+      component="nav"
+      aria-label="Разделы программы"
+      sx={{ width: SIDEBAR_WIDTH, height: '100%', display: 'flex', flexDirection: 'column', gap: 2, p: 1.25,
+        bgcolor: sidebarBg, borderRight: 1, borderColor: 'divider', overflowY: 'auto',
+        pt: 'max(10px, env(safe-area-inset-top))' }}
+    >
+      <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', px: 1, minHeight: 32 }}>
+        <Box aria-hidden sx={{ width: 18, height: 18, borderRadius: 1, flex: 'none',
+          background: 'linear-gradient(90deg, #6d4cff, #2f8cff, #2fc67a, #f2d23a, #f07a2a, #d9363e)' }} />
+        <Typography sx={{ fontWeight: 600, fontSize: 14 }}>Monitor Capture</Typography>
+      </Stack>
+      <Stack spacing={0.25}>
+        {MAIN_SECTIONS.map((section) => (
+          <Box key={section.path}>
+            <NavItem section={section} active={current?.path === section.path} />
+            {/* The scan page puts its steps here (ShellSlot "sidebar"). */}
+            {section.path === '/scan' && <Box ref={setSidebarSlot} onClick={() => setDrawerOpen(false)} sx={{ '&:empty': { display: 'none' }, pt: 0.5, pb: 1 }} />}
           </Box>
-          {hasStatus && <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.75,
-            order: { xs: 3, md: 2 }, width: { xs: '100%', md: 'auto' }, '& .MuiChip-root': { maxWidth: '100%' } }}>
-            {status?.connected && <Chip size="small" label="Камера подключена" color="success" />}
-            {status?.preview_active && <Chip size="small" label="Preview" color="info" />}
-            {status?.dark_current_active && <Chip size="small" label="Съёмка тёмного тока" color="warning" />}
-            {status?.recording_active && <Chip size="small" label="Запись" color="warning" />}
-          </Box>}
-          <Tooltip title="Настройки">
-            <IconButton aria-label="Настройки" onClick={() => setSettingsOpen(true)}
-              sx={{ order: { xs: 2, md: 3 }, alignSelf: 'center', border: 1, borderColor: 'divider', borderRadius: 2 }}>
-              <SettingsOutlinedIcon />
-            </IconButton>
-          </Tooltip>
-        </Toolbar>
-        <Box component="nav" aria-label="Разделы программы"
-          sx={{ bgcolor: mode === 'dark' ? '#111b29' : '#e9eff6', borderTop: 1, borderBottom: 1, borderColor: 'divider' }}>
-          <Container maxWidth="lg" sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
-            <Button color="inherit" startIcon={<MenuIcon />} aria-label="Выбрать раздел"
-              aria-haspopup="menu" aria-controls={menuAnchor ? 'mobile-sections' : undefined}
-              aria-expanded={!!menuAnchor} onClick={event => setMenuAnchor(event.currentTarget)}
-              sx={{ display: { xs: 'inline-flex', sm: 'none' }, minWidth: 0, flex: 1, justifyContent: 'flex-start' }}>
-              {tabs[current === -1 ? 0 : current].label}
-            </Button>
-            <Menu id="mobile-sections" anchorEl={menuAnchor} open={!!menuAnchor} onClose={() => setMenuAnchor(null)}>
-              {tabs.map((tab, index) => <MenuItem key={tab.path} selected={index === current}
-                component={Link} to={tab.path} onClick={() => setMenuAnchor(null)} sx={{ gap: 1.5 }}>
-                {tab.icon}{tab.label}
-              </MenuItem>)}
-            </Menu>
-            <Tabs value={current === -1 ? 0 : current}
-              onChange={(_, v) => navigate(tabs[v].path)} aria-label="Разделы программы"
-              variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile
-              sx={{ display: { xs: 'none', sm: 'flex' }, minWidth: 0, flex: 1, '& .MuiTabs-indicator': { height: 3, borderRadius: '3px 3px 0 0' } }}>
-              {tabs.map((tab) => <Tab key={tab.path} label={tab.label} icon={tab.icon} iconPosition="start"
-                component={Link} to={tab.path} sx={{ textTransform: 'none', minHeight: 56,
-                  fontWeight: 500, '&.Mui-selected': { fontWeight: 700 } }} />)}
-            </Tabs>
-            <Button variant="outlined" onClick={() => setZifonOpen(true)} aria-haspopup="dialog"
-              sx={{ flexShrink: 0 }}>Zyfon</Button>
-          </Container>
+        ))}
+      </Stack>
+      <Stack spacing={0.25}>
+        <Typography variant="caption" color="text.secondary" sx={{ px: 1, pb: 0.5, fontWeight: 600 }}>Установка</Typography>
+        {RIG_SECTIONS.map((section) => <NavItem key={section.path} section={section} active={current?.path === section.path} />)}
+        <Box component="button" type="button" onClick={() => setZifonOpen(true)} aria-haspopup="dialog"
+          sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minHeight: 32, px: 1, borderRadius: 1.5, border: 0,
+            bgcolor: 'transparent', color: 'text.secondary', font: 'inherit', fontSize: 14, cursor: 'pointer', textAlign: 'left',
+            '&:hover': { bgcolor: 'action.hover', color: 'text.primary' }, '& svg': { opacity: 0.8 } }}>
+          <ThreeSixtyIcon fontSize="small" />Zyfon
         </Box>
-      </AppBar>
-      <Container component="main" maxWidth={['/capture', '/scan', '/dark-current', '/calibration'].some(path => location.pathname.startsWith(path)) ? 'xl' : 'lg'} sx={{ pt: { xs: 2, sm: 3 }, pb: location.pathname.startsWith('/capture') ? { xs: 'calc(160px + env(safe-area-inset-bottom))', lg: 3 } : 3, minWidth: 0 }}><Outlet /></Container>
+      </Stack>
+      <Box sx={{ flex: 1 }} />
+      <Stack spacing={1.5} sx={{ px: 1 }}>
+        <Button size="small" color="inherit" startIcon={<SettingsOutlinedIcon />} onClick={() => setSettingsOpen(true)}
+          sx={{ justifyContent: 'flex-start', color: 'text.secondary' }}>Настройки</Button>
+        <Box component="img" src={mode === 'dark' ? universityDarkLogo : universityLightLogo}
+          alt="Самарский университет" width={293} height={40} sx={{ width: 150, height: 'auto', opacity: 0.8 }} />
+      </Stack>
+    </Box>
+  )
+
+  const fullBleed = FULL_BLEED.some((path) => location.pathname.startsWith(path))
+  const wide = WIDE.some((path) => location.pathname.startsWith(path))
+  return (
+    <ShellSlotsContext.Provider value={slots}>
+      <Box sx={{ height: '100dvh', display: 'flex', bgcolor: 'background.default', color: 'text.primary' }}>
+        {desktop
+          ? <Box sx={{ flex: 'none' }}>{sidebar}</Box>
+          : <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)} keepMounted>{sidebar}</Drawer>}
+        <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+          <Box component="header" sx={{ display: 'flex', alignItems: 'center', gap: 1.5, px: 2, minHeight: 48,
+            borderBottom: 1, borderColor: 'divider', bgcolor: sidebarBg, pt: desktop ? 0 : 'env(safe-area-inset-top)' }}>
+            {!desktop && (
+              <IconButton edge="start" aria-label="Разделы программы" onClick={() => setDrawerOpen(true)}><MenuIcon /></IconButton>
+            )}
+            <Typography component="h1" sx={{ fontSize: 14, fontWeight: 600, color: fullBleed ? 'text.secondary' : 'text.primary', flex: 'none' }}>
+              {current?.label ?? 'Monitor Capture'}
+            </Typography>
+            {/* Pages add their title, state and main action here (ShellSlot "header"). */}
+            <Box ref={setHeaderSlot} sx={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 1.5 }} />
+          </Box>
+          <Box component="main" sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+            {fullBleed ? <Outlet /> : (
+              <Container maxWidth={wide ? 'xl' : 'lg'} sx={{ pt: { xs: 2, sm: 3 },
+                pb: location.pathname.startsWith('/capture') ? { xs: 'calc(160px + env(safe-area-inset-bottom))', lg: 3 } : 3, minWidth: 0 }}>
+                <Outlet />
+              </Container>
+            )}
+          </Box>
+          <StatusBar />
+        </Box>
+      </Box>
       <Dialog open={zifonOpen} onClose={() => setZifonOpen(false)}
         aria-labelledby="zifon-window-title" fullScreen={mobile} fullWidth maxWidth="md">
         <DialogTitle id="zifon-window-title">Zyfon</DialogTitle>
@@ -180,6 +235,6 @@ export function Layout() {
         </DialogContent>
         <DialogActions><Button disabled={folderBusy} onClick={() => setSettingsOpen(false)}>Закрыть</Button></DialogActions>
       </Dialog>
-    </Box>
+    </ShellSlotsContext.Provider>
   )
 }

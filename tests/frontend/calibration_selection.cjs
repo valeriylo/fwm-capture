@@ -36,6 +36,13 @@ const requireMock = name => {
   if (name.endsWith('/usePreviewStream')) return { usePreviewStream: (_enabled, settings) => { previewSettings = settings; return { imgRef: { current: null } } } }
   if (name.endsWith('/capture')) return { DEFAULT_CAPTURE_MODE: '2048x1536@60', BINNING_OPTIONS: [{ id: '1x1' }, { id: '2x2', horizontal: 2, vertical: 2 }] }
   if (name.endsWith('/SpectrumChart')) return { SpectrumChart: 'SpectrumChart' }
+  if (name.endsWith('/constants/calibration')) {
+    const exported = { exports: {} }
+    const source = fs.readFileSync(path.join(root, 'frontend/src/constants/calibration.ts'), 'utf8')
+    vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText,
+      { module: exported, exports: exported.exports })
+    return exported.exports
+  }
   if (name.endsWith('/api/client')) return { api: measurementApi }
   throw new Error(`Unexpected module: ${name}`)
 }

@@ -23,6 +23,7 @@ import { api } from '../api/client'
 import { SpectralCalibrationCard } from '../components/SpectralCalibrationCard'
 import { StageCalibrationCard } from '../components/StageCalibrationCard'
 import type { BuildJobStatus } from '../types/api'
+import { MANUAL_ROWS_LABEL, RIG_CALIBRATION_PROFILE, rigLaserCalibration } from '../constants/calibration'
 
 export function BuildPage() {
   const navigate = useNavigate()
@@ -64,7 +65,10 @@ export function BuildPage() {
 
   const selectedProfile = calibration?.profiles.find((item) => item.name === profile)
   const selected = selectedProfile?.result
-  const profileUnavailable = profile !== 'recorded' && profile !== 'default' && !selectedProfile
+  // RIG_CALIBRATION_PROFILE here means «из записи, строки Y вручную» (constants/calibration.ts).
+  const manualRowsMode = profile === RIG_CALIBRATION_PROFILE
+  const profileUnavailable = profile !== 'recorded' && !manualRowsMode && !selectedProfile
+  const laser = rigLaserCalibration(calibration?.profiles)
   const spectralRows = selected ? { start: selected.roi_y_start, end: selected.roi_y_end } : manualRows
 
   const { data: jobStatus } = useQuery({
@@ -111,7 +115,7 @@ export function BuildPage() {
         output_format: outputFormat,
         dark_current_path: darkMode === 'file' ? darkPath || null : null,
         dark_current_profile: darkMode === 'profile' ? darkProfileId || null : null,
-        ...(profile === 'default' ? { roi_y_start: spectralRows.start, roi_y_end: spectralRows.end } : {}),
+        ...(manualRowsMode ? { roi_y_start: spectralRows.start, roi_y_end: spectralRows.end } : {}),
         white_from_scene: hasDark && white === 'scene',
         white_reference_path: hasDark && white !== 'scene' && white !== 'none' ? white : null,
         trim_to_motion: trimToMotion,
@@ -217,12 +221,11 @@ export function BuildPage() {
 
             <FormControl fullWidth>
               <InputLabel>Калибровка</InputLabel>
-              <Select value={profile === 'recorded' || profile === 'default' || selectedProfile ? profile : ''} label="Калибровка" onChange={(e) => setProfile(e.target.value)}>
-                <MenuItem value="recorded">Из записи (сохранённая при съёмке сетка)</MenuItem>
-                {(calibration?.profiles ?? [{ name: 'default' }]).map((p) => (
-                  <MenuItem key={p.name} value={p.name}>
-                    {p.name === 'default' ? p.display_name ? `${p.display_name} · ручная область` : 'Ручная спектральная область' : p.display_name ?? p.name}
-                  </MenuItem>
+              <Select value={profile === 'recorded' || manualRowsMode || selectedProfile ? profile : ''} label="Калибровка" onChange={(e) => setProfile(e.target.value)}>
+                <MenuItem value="recorded">Из записи{laser ? ' (лазерная калибровка установки)' : ' (сохранённая при съёмке сетка)'}</MenuItem>
+                <MenuItem value={RIG_CALIBRATION_PROFILE}>{MANUAL_ROWS_LABEL}</MenuItem>
+                {(calibration?.profiles ?? []).filter((p) => p.name !== RIG_CALIBRATION_PROFILE).map((p) => (
+                  <MenuItem key={p.name} value={p.name}>{p.display_name ?? p.name}</MenuItem>
                 ))}
               </Select>
             </FormControl>
@@ -232,7 +235,13 @@ export function BuildPage() {
               <Typography variant="caption" color="text.secondary">Каналов: {selected?.wavelengths_nm.length ?? Math.max(0, spectralRows.end - spectralRows.start)}.
                 {selected ? ` Диапазон ${selected.wavelengths_nm[0].toFixed(1)}–${selected.wavelengths_nm.at(-1)!.toFixed(1)} нм. Геометрия записи должна совпадать с профилем.` : ' Настраивается под Preview на вкладке «Съёмка».'}
               </Typography>
-              {calibrationDirectionCaption(selected) && <Typography variant="caption" color="text.secondary">{calibrationDirectionCaption(selected)}</Typography>}</>}
+              {calibrationDirectionCaption(selected) && <Typography variant="caption" color="text.secondary">{calibrationDirectionCaption(selected)}</Typography>}
+              {selectedProfile?.builtin && laser && (
+                <Alert severity="warning">
+                  Профиль из поставки описывает строки сенсора другой установки. Для этой установки есть лазерная
+                  калибровка: выберите «Из записи».
+                </Alert>
+              )}</>}
 
             <Typography variant="caption" color="text.secondary">
               Имя итогового файла совпадает с именем источника.
@@ -253,7 +262,7 @@ export function BuildPage() {
             <Button
               variant="contained"
               onClick={() => startBuild.mutate()}
-              disabled={!sourcePath || darkUnavailable || (darkMode === 'file' && (!darkPath || darkPath === sourcePath)) || profileUnavailable || (profile === 'default' && !spectralRowsValid) || !!running || startBuild.isPending}
+              disabled={!sourcePath || darkUnavailable || (darkMode === 'file' && (!darkPath || darkPath === sourcePath)) || profileUnavailable || (manualRowsMode && !spectralRowsValid) || !!running || startBuild.isPending}
             >
               Build
             </Button>
@@ -261,10 +270,10 @@ export function BuildPage() {
         </CardContent>
       </Card>
 
-      {/* The laser calibration is one per rig and always lives in the 'default'
-          profile (services/calibration/device_import.py: LASER_CALIBRATED_PROFILE),
-          whatever calibration the build above uses. */}
-      <SpectralCalibrationCard profile="default" recordings={files?.files ?? []} />
+      {/* The laser calibration is one per rig and always lives in
+          RIG_CALIBRATION_PROFILE (constants/calibration.ts), whatever
+          calibration the build above uses. */}
+      <SpectralCalibrationCard profile={RIG_CALIBRATION_PROFILE} recordings={files?.files ?? []} />
       <StageCalibrationCard recordings={files?.files ?? []} />
 
       {job && (

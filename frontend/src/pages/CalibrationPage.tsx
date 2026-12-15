@@ -18,6 +18,7 @@ import { useSpectralRows } from '../hooks/useSpectralRows'
 import { calibrationDirectionCaption, forgetCalibrationProfile, useCalibrationProfile } from '../hooks/useCalibrationProfile'
 import { SpectrumChart } from '../components/SpectrumChart'
 import { calibrationSignature, useCalibrationDraft } from '../hooks/useCalibrationDraft'
+import { RIG_CALIBRATION_PROFILE, calibrationProfileLabel, describeLaserCalibration } from '../constants/calibration'
 
 type ManagementAction = {
   kind: 'profile' | 'reference'
@@ -244,19 +245,22 @@ export function CalibrationPage() {
           {profiles.error && <Alert severity="error">{(profiles.error as Error).message}</Alert>}
           {profiles.data?.profiles.length === 0 && <Typography color="text.secondary">Сохранённых профилей пока нет.</Typography>}
           {(profiles.data?.profiles ?? []).map((profile) => {
-            const label = profile.display_name ?? (profile.name === 'default' ? 'Базовый профиль' : profile.name)
+            const label = calibrationProfileLabel(profile)
+            const rig = profile.name === RIG_CALIBRATION_PROFILE
             const grid = profile.result
             return <Box key={profile.name} sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
               <Box sx={{ flex: '1 1 220px', minWidth: 0, overflowWrap: 'anywhere' }}>
                 <Typography>{label}</Typography>
                 <Typography variant="caption" color="text.secondary">{grid
                   ? `${grid.wavelengths_nm.length} каналов · ${grid.wavelengths_nm[0].toFixed(1)}–${grid.wavelengths_nm.at(-1)!.toFixed(1)} нм`
-                  : 'Ручная спектральная область'}{profile.name === 'default' || profile.builtin ? ' · Базовый профиль нельзя удалить' : ''}</Typography>
+                  : rig && profile.spectral
+                    ? `${describeLaserCalibration(profile.spectral)} · ${profile.spectral.range_nm[0]}–${profile.spectral.range_nm[1]} нм = строки ${Math.round(profile.spectral.derived.rows_for_range[0])}–${Math.round(profile.spectral.derived.rows_for_range[1])}`
+                    : 'Ручная спектральная область'}{rig || profile.builtin ? ' · нельзя удалить' : ''}</Typography>
               </Box>
               {!!profile.provenance?.measurements?.length && <Button disabled={busy || measurements.length > 0}
                 onClick={() => restore.mutate(profile.name)} aria-label={`Восстановить измерения ${label}`}>Восстановить измерения</Button>}
               <Button disabled={busy} onClick={() => openManagement('profile', 'rename', profile.name, label)} aria-label={`Переименовать профиль ${label}`}>Переименовать</Button>
-              <Button color="error" disabled={busy || profile.name === 'default' || profile.builtin || !!camera?.recording_active} onClick={() => openManagement('profile', 'delete', profile.name, label)} aria-label={`Удалить профиль ${label}`}>Удалить</Button>
+              <Button color="error" disabled={busy || rig || profile.builtin || !!camera?.recording_active} onClick={() => openManagement('profile', 'delete', profile.name, label)} aria-label={`Удалить профиль ${label}`}>Удалить</Button>
             </Box>
           })}
           {camera?.recording_active && <Typography variant="caption" color="text.secondary">Удаление профилей доступно после завершения записи и её обработки.</Typography>}

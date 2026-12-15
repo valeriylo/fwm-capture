@@ -12,7 +12,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/" element={<Layout />}>
-        <Route index element={<Navigate to="connection" replace />} />
+        <Route index element={<Navigate to="scan" replace />} />
         <Route path="connection" element={<ConnectionPage />} />
         <Route path="capture" element={<CapturePage />} />
         <Route path="scan" element={<ScanPage />} />

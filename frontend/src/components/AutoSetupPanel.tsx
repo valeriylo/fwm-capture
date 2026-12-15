@@ -58,6 +58,8 @@ interface AutoSetupPanelProps {
   onApply: (plan: AutoSetupPlan) => void
   onScanStarted: (scanId: string) => void
   onRunningChange?: (running: boolean) => void
+  /** The page applies the session's plan itself (scan steps): no «Применить» button. */
+  autoApplied?: boolean
 }
 
 export function AutoSetupPanel({
@@ -70,6 +72,7 @@ export function AutoSetupPanel({
   onApply,
   onScanStarted,
   onRunningChange,
+  autoApplied = false,
 }: AutoSetupPanelProps) {
   // 'square' = step mode with the slider profile's calibrated square-pixel step.
   const [samplingMode, setSamplingMode] = useState<SamplingMode | 'square'>('lines')
@@ -235,7 +238,7 @@ export function AutoSetupPanel({
             />
           </Stack>
 
-          {needsPoints && <Alert severity="info">Сначала задайте точки A и B на вкладке «Подключение».</Alert>}
+          {needsPoints && <Alert severity="info">Сначала задайте точки A и B (шаг «Точки A и B»).</Alert>}
           {error && <Alert severity="error">{error}</Alert>}
           {live?.error && <Alert severity="error">{live.error}</Alert>}
 
@@ -315,7 +318,10 @@ export function AutoSetupPanel({
               {plan.warnings.map((warning) => (
                 <Alert key={warning} severity="warning">{warning}</Alert>
               ))}
-              {!live?.scan_id && (
+              {autoApplied && !live?.scan_id && (
+                <Typography variant="caption" color="text.secondary">Применено к съёмке (панель «Съёмка» справа).</Typography>
+              )}
+              {!autoApplied && !live?.scan_id && (
                 <Box>
                   <Button variant="outlined" onClick={() => onApply(plan)} disabled={disabled}>
                     Применить к съёмке
