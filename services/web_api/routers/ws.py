@@ -48,3 +48,38 @@ async def stream_preview(websocket: WebSocket):
         await asyncio.gather(receiver, return_exceptions=True)
         if websocket.client_state.name == "CONNECTED":
             await websocket.close()
+
+
+@router.websocket("/events")
+async def stream_events(websocket: WebSocket):
+    """Push scan, auto-setup, session and build events (see shared/events.py).
+
+    Server -> client only. Events are notifications; after a reconnect the
+    client re-reads the state it shows over REST.
+    """
+
+    await websocket.accept()
+    bus = websocket.app.state.event_bus
+
+    async def drain_client():
+        # Detects the close; anything the client sends is ignored.
+        while True:
+            await websocket.receive_text()
+
+    receiver = asyncio.create_task(drain_client())
+    try:
+        async with bus.subscribe() as queue:
+            while not receiver.done():
+                getter = asyncio.ensure_future(queue.get())
+                done, _ = await asyncio.wait({getter, receiver}, return_when=asyncio.FIRST_COMPLETED)
+                if getter not in done:
+                    getter.cancel()
+                    break
+                await websocket.send_json(getter.result())
+    except WebSocketDisconnect:
+        return
+    finally:
+        receiver.cancel()
+        await asyncio.gather(receiver, return_exceptions=True)
+        if websocket.client_state.name == "CONNECTED":
+            await websocket.close()

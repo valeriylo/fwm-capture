@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from shared.schemas.hsi import Binning, Roi
 from shared.schemas.recording import RecordingConfig, RecordingStatus
 
 
@@ -94,13 +95,111 @@ class ScanPlan(BaseModel):
         return self
 
 
+class CaptureFingerprint(BaseModel):
+    """Camera settings a dark frame must share with a scan to be subtracted from it.
+
+    The frame rate is not part of it: the dark level depends on exposure,
+    gain and readout geometry, not on how often frames are taken.
+    """
+
+    exposure_us: float
+    gain_db: float
+    pixel_format: str
+    binning: Binning = Field(default_factory=Binning)
+    roi: Roi | None = None
+
+    @classmethod
+    def from_config(cls, config: RecordingConfig) -> "CaptureFingerprint":
+        return cls(
+            exposure_us=float(config.exposure_us),
+            gain_db=float(config.gain_db or 0.0),
+            pixel_format=config.pixel_format,
+            binning=config.binning or Binning(),
+            roi=config.roi,
+        )
+
+    def matches(self, other: "CaptureFingerprint") -> bool:
+        # 1 % exposure and 0.05 dB gain absorb the camera's own rounding of the
+        # requested values; anything larger changes the dark level measurably.
+        return (
+            abs(self.exposure_us - other.exposure_us) <= 0.01 * max(self.exposure_us, other.exposure_us)
+            and abs(self.gain_db - other.gain_db) <= 0.05
+            and self.pixel_format == other.pixel_format
+            and self.binning == other.binning
+            and self.roi == other.roi
+        )
+
+
+SessionDarkState = Literal["recording", "completed", "failed"]
+
+
+class SessionDark(BaseModel):
+    """Dark frame recorded once per session with the lens cap on.
+
+    Every scan of the session with the same fingerprint gets it subtracted
+    automatically; a scan with other settings needs a new dark.
+    """
+
+    state: SessionDarkState
+    settings: CaptureFingerprint
+    recording_id: str | None = None
+    file_path: str | None = None
+    frame_count: int = 0
+    created_at: str = Field(default_factory=utc_now_iso)
+    error: str | None = None
+
+
+class SessionDarkRequest(BaseModel):
+    """Record the session dark. Settings default to the last auto-setup plan."""
+
+    camera_settings: RecordingConfig | None = None
+    frames: int = Field(35, ge=5, le=500, description="Frames to average")
+
+
+class SessionBuildRequest(BaseModel):
+    """Stage 2 of the two-stage build for a session scan.
+
+    The session dark is subtracted automatically. ``white_lines`` are cube
+    lines [start, end) after the motion trim, as the quicklook numbers them;
+    None lets the build find the PTFE strip itself.
+    """
+
+    reflectance: bool = Field(True, description="False: raw minus dark only, no PTFE needed")
+    white_lines: tuple[int, int] | None = None
+    output_format: Literal["envi", "tiff"] = "envi"
+    output_name: str | None = Field(None, description="Default: the scan's recording name")
+
+    @model_validator(mode="after")
+    def ordered_lines(self) -> "SessionBuildRequest":
+        if self.white_lines is not None and not 0 <= self.white_lines[0] < self.white_lines[1]:
+            raise ValueError("white_lines: нужен диапазон [начало, конец) с началом < конца")
+        return self
+
+
+class SessionScan(BaseModel):
+    """A scan of the session and the build steps run on it."""
+
+    scan_id: str
+    state: ScanState
+    settings: CaptureFingerprint
+    file_path: str | None = None
+    dark_matches: bool = False
+    quicklook_job_id: str | None = None
+    build_job_id: str | None = None
+
+
 class AcquisitionSession(BaseModel):
     session_id: str
     created_at: str = Field(default_factory=utc_now_iso)
+    updated_at: str = Field(default_factory=utc_now_iso)
     camera_connected: bool
     slider_connected: bool
     slider_control_available: bool
     stage_mode: StageMode
+    # Last completed auto-setup: its settings feed the dark and the scan.
+    plan: AutoSetupPlan | None = None
+    dark: SessionDark | None = None
+    scans: list[SessionScan] = Field(default_factory=list)
 
 
 class StageMotionTelemetry(BaseModel):
@@ -165,9 +264,20 @@ class ScanStatus(BaseModel):
     updated_at: str = Field(default_factory=utc_now_iso)
     recording_id: str | None = None
     recording: RecordingStatus | None = None
+    progress: ScanProgress | None = None
     telemetry: ScanTelemetry | None = None
     recovery_actions: list[RecoveryAction] = Field(default_factory=list)
     error: str | None = None
+
+
+class ScanProgress(BaseModel):
+    """Live progress while the camera records (refreshed about once a second)."""
+
+    frames: int
+    expected_frames: int | None = None
+    elapsed_s: float
+    remaining_s: float | None = None
+    fraction: float | None = Field(None, ge=0, le=1)
 
 
 class StageDecisionRequest(BaseModel):
@@ -355,3 +465,8 @@ class StageProfile(BaseModel):
     pixel_aspect_at: str | None = None
     travel_speed: float = 20_000.0
     updated_at: str = Field(default_factory=utc_now_iso)
+
+
+# Forward references (AutoSetupPlan, ScanProgress) are defined after their users.
+AcquisitionSession.model_rebuild()
+ScanStatus.model_rebuild()

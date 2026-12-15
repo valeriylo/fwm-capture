@@ -34,7 +34,7 @@ import numpy as np
 from services.hsi.builder import ROI, build_cube, load_build_metadata, preprocess_frame
 from services.hsi.formats import save_cube
 from shared.morphology import binary_erosion, uniform_filter1d
-from shared.schemas.hsi import BuildJobStatus, BuildParams, HsiInfo
+from shared.schemas.hsi import BuildJobStatus, BuildParams, HsiInfo, QuicklookInfo
 from tis_camera.build_metadata import build_metadata_path_for_source
 from tis_camera.spectral_calibration import load_spectral_calibration
 
@@ -590,15 +590,8 @@ class HSIBuilderAdapter:
                 _relabel_bands(build_params, spectral_geometry)
         return build_params, spectral_geometry, None
 
-    def build(
-        self,
-        params: BuildParams,
-        output_path: Path,
-        on_progress: Callable[[float, str], None] | None = None,
-    ) -> HsiInfo:
-        def progress(value: float, message: str) -> None:
-            if on_progress:
-                on_progress(value, message)
+    def _load(self, params: BuildParams, progress: Callable[[float, str], None]) -> "_LoadedScan":
+        """Steps 1-3 shared by the full build and the quicklook: source, cube, dark."""
 
         # 1. Source and build parameters.
         requested_source = Path(params.source_path)
@@ -646,6 +639,33 @@ class HSIBuilderAdapter:
             progress(0.6, "dark current")
             dark = _reference_mean(dark_path, build_params, kind="Dark-current", scan_dtype=hsi.data.dtype)
             _check_reference_shape(dark, hsi, "Dark-current")
+        return _LoadedScan(
+            source_path=source_path,
+            source_data_type=source_data_type,
+            metadata_path=metadata_path,
+            build_params=build_params,
+            spectral_geometry=spectral_geometry,
+            hsi=hsi,
+            dark=dark,
+            dark_native=dark_native,
+            dark_path=dark_path,
+        )
+
+    def build(
+        self,
+        params: BuildParams,
+        output_path: Path,
+        on_progress: Callable[[float, str], None] | None = None,
+    ) -> HsiInfo:
+        def progress(value: float, message: str) -> None:
+            if on_progress:
+                on_progress(value, message)
+
+        loaded = self._load(params, progress)
+        source_path, source_data_type = loaded.source_path, loaded.source_data_type
+        metadata_path, build_params = loaded.metadata_path, loaded.build_params
+        spectral_geometry, hsi = loaded.spectral_geometry, loaded.hsi
+        dark, dark_native, dark_path = loaded.dark, loaded.dark_native, loaded.dark_path
 
         # 4. Stray light, on the full pass (before the motion trim).
         stray_floor = None
@@ -714,6 +734,99 @@ class HSIBuilderAdapter:
         return info
 
 
+    def quicklook(
+        self,
+        params: BuildParams,
+        image_path: Path,
+        on_progress: Callable[[float, str], None] | None = None,
+    ) -> QuicklookInfo:
+        """Stage 1 of the two-stage build: raw minus dark, nothing saved but a PNG.
+
+        Shows the scan quickly so the user can check it and mark the PTFE
+        lines before the reflectance build (stage 2). Stray light, the white
+        reference and the band reordering are skipped; they change values,
+        not where things are. ``white_fraction`` is the share of each line's
+        samples at the panel level; ``scene_white_lines`` (the same test the
+        reflectance build uses with ``white_from_scene``) gives the suggestion.
+        """
+
+        def progress(value: float, message: str) -> None:
+            if on_progress:
+                on_progress(value, message)
+
+        loaded = self._load(params, progress)
+        hsi = loaded.hsi
+        motion = trim_to_motion(hsi, loaded.metadata_path) if params.trim_to_motion else None
+        progress(0.8, "quicklook")
+        base = loaded.dark if loaded.dark is not None else np.zeros(hsi.data.shape[1:], np.float32)
+        ratio = _scene_ratio(hsi.data, base)
+        white_fraction = (ratio > WHITE_LINE_RATIO).mean(axis=1)
+        suggested = _longest_run(scene_white_lines(hsi.data, base))
+        if suggested is not None and suggested[1] - suggested[0] < MIN_WHITE_LINES:
+            suggested = None
+
+        image = _quicklook_image(hsi.data, base)
+        image_path.parent.mkdir(parents=True, exist_ok=True)
+        import cv2
+
+        if not cv2.imwrite(str(image_path), image):
+            raise OSError(f"Не удалось сохранить изображение предпросмотра: {image_path}")
+        wavelengths = [float(value) for value in (hsi.wavelengths or [])]
+        return QuicklookInfo(
+            source_path=str(params.source_path),
+            image_path=str(image_path),
+            lines=int(hsi.data.shape[0]),
+            samples=int(hsi.data.shape[1]),
+            bands=int(hsi.data.shape[2]),
+            wavelength_range_nm=[min(wavelengths), max(wavelengths)] if wavelengths else None,
+            dark_subtracted=loaded.dark is not None,
+            motion_frames=list(motion) if motion else None,
+            white_fraction=[round(float(value), 4) for value in white_fraction],
+            white_fraction_threshold=WHITE_LINE_FRACTION,
+            min_white_lines=MIN_WHITE_LINES,
+            suggested_white_lines=list(suggested) if suggested is not None else None,
+        )
+
+
+@dataclass
+class _LoadedScan:
+    source_path: Path
+    source_data_type: str
+    metadata_path: Path
+    build_params: object
+    spectral_geometry: object
+    hsi: object
+    dark: np.ndarray | None
+    dark_native: np.ndarray | None
+    dark_path: Path | None
+
+
+def _longest_run(mask) -> tuple[int, int] | None:
+    """Longest run of True as [start, end), or None."""
+
+    best = None
+    start = None
+    for index, value in enumerate([*map(bool, mask), False]):
+        if value and start is None:
+            start = index
+        elif not value and start is not None:
+            if best is None or index - start > best[1] - best[0]:
+                best = (start, index)
+            start = None
+    return best
+
+
+def _quicklook_image(data, dark) -> np.ndarray:
+    """8-bit (lines, samples) brightness: mean over bands minus dark, 0.5-99.5 % stretch."""
+
+    step = max(1, data.shape[2] // 32)
+    brightness = data[:, :, ::step].astype(np.float32).mean(axis=2)
+    brightness -= dark[:, ::step].mean(axis=1)[None, :]
+    low, high = np.percentile(brightness, [0.5, 99.5])
+    scaled = (brightness - low) / max(float(high - low), 1e-6)
+    return (np.clip(scaled, 0, 1) * 255).astype(np.uint8)
+
+
 class MockHSIBuilderAdapter(HSIBuilderAdapter):
     def build(
         self,
@@ -762,6 +875,30 @@ class MockHSIBuilderAdapter(HSIBuilderAdapter):
             wavelengths_nm=params.wavelengths_nm or [],
         )
 
+    def quicklook(
+        self,
+        params: BuildParams,
+        image_path: Path,
+        on_progress: Callable[[float, str], None] | None = None,
+    ) -> QuicklookInfo:
+        import cv2
+
+        if on_progress:
+            on_progress(0.5, "mock quicklook")
+        image_path.parent.mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(image_path), np.zeros((4, 4), np.uint8))
+        return QuicklookInfo(
+            source_path=str(params.source_path),
+            image_path=str(image_path),
+            lines=4,
+            samples=4,
+            bands=1,
+            dark_subtracted=bool(params.dark_current_path),
+            white_fraction=[0.0] * 4,
+            white_fraction_threshold=WHITE_LINE_FRACTION,
+            min_white_lines=MIN_WHITE_LINES,
+        )
+
 
 @dataclass
 class _BuildJob:
@@ -775,6 +912,8 @@ class _BuildJob:
     result: HsiInfo | None = None
     thread: Thread | None = None
     output_dir: Path | None = None
+    kind: str = "cube"  # "cube" | "quicklook"
+    quicklook: QuicklookInfo | None = None
 
 
 @dataclass
@@ -784,6 +923,8 @@ class HsiBuildService:
     backend: str = "native"
     calibration_dir: Path | None = None
     dark_current_dir: Path | None = None
+    # Live job progress for /ws/events (shared/events.py); None in tests.
+    events: object | None = None
     _jobs: dict[str, _BuildJob] = field(default_factory=dict)
     _lock: Lock = field(default_factory=Lock, repr=False)
 
@@ -803,8 +944,16 @@ class HsiBuildService:
             thread.join()
 
     def start_build(self, params: BuildParams) -> str:
+        return self._start(params, kind="cube")
+
+    def start_quicklook(self, params: BuildParams) -> str:
+        """Stage 1 of the two-stage build; the PNG goes to ``<hsi_dir>/quicklook``."""
+
+        return self._start(params, kind="quicklook")
+
+    def _start(self, params: BuildParams, *, kind: str) -> str:
         job_id = f"build_{uuid.uuid4().hex[:12]}"
-        job = _BuildJob(job_id=job_id, params=params)
+        job = _BuildJob(job_id=job_id, params=params, kind=kind)
         job.thread = Thread(target=self._run_build, args=(job,), daemon=True)
         with self._lock:
             job.output_dir = self.hsi_dir
@@ -825,7 +974,19 @@ class HsiBuildService:
             stage=job.stage,
             message=job.message,
             error=job.error,
+            kind=job.kind,
         )
+
+    def get_quicklook(self, job_id: str) -> QuicklookInfo:
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is None:
+                job = self._load_job(job_id)
+        if job.kind != "quicklook":
+            raise KeyError(job_id)
+        if job.quicklook is None:
+            raise RuntimeError(job.error or "Предпросмотр ещё не готов")
+        return job.quicklook
 
     def get_job_result(self, job_id: str) -> HsiInfo:
         with self._lock:
@@ -869,11 +1030,19 @@ class HsiBuildService:
         try:
             with self._lock:
                 job.status = "running"
-            result = self._adapter().build(job.params, output_path, on_progress=on_progress)
-            with self._lock:
-                job.status = "completed"
-                job.progress = 1.0
-                job.result = result
+            if job.kind == "quicklook":
+                image_path = output_dir / "quicklook" / f"{output_name}.png"
+                quicklook = self._adapter().quicklook(job.params, image_path, on_progress=on_progress)
+                with self._lock:
+                    job.status = "completed"
+                    job.progress = 1.0
+                    job.quicklook = quicklook
+            else:
+                result = self._adapter().build(job.params, output_path, on_progress=on_progress)
+                with self._lock:
+                    job.status = "completed"
+                    job.progress = 1.0
+                    job.result = result
         except Exception as exc:
             with self._lock:
                 job.status = "failed"
@@ -892,11 +1061,18 @@ class HsiBuildService:
             "output_dir": str(job.output_dir) if job.output_dir else None,
             "params": job.params.model_dump(),
             "result": job.result.model_dump() if job.result else None,
+            "kind": job.kind,
+            "quicklook": job.quicklook.model_dump() if job.quicklook else None,
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
         path = self.jobs_dir / f"{job.job_id}.json"
         with path.open("w", encoding="utf-8") as file:
             json.dump(payload, file, indent=2)
+        if self.events is not None:
+            # Same fields as GET /hsi/build/{job_id}; runs on the build thread.
+            self.events.publish("build", job.job_id, {
+                key: payload[key] for key in ("job_id", "status", "progress", "stage", "message", "error", "kind")
+            })
 
     def _load_job(self, job_id: str) -> _BuildJob:
         path = self.jobs_dir / f"{job_id}.json"
@@ -913,4 +1089,7 @@ class HsiBuildService:
         job.error = data.get("error")
         if data.get("result"):
             job.result = HsiInfo.model_validate(data["result"])
+        job.kind = data.get("kind") or "cube"
+        if data.get("quicklook"):
+            job.quicklook = QuicklookInfo.model_validate(data["quicklook"])
         return job

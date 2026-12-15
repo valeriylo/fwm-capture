@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request, status
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 
 from services.hsi.viewer import (
     HsiNotFoundError,
@@ -20,6 +20,7 @@ from shared.schemas.hsi import (
     BuildJobStatus,
     BuildParams,
     HsiInfo,
+    QuicklookInfo,
     RgbSynthesisRequest,
     SpectralLaserCalibrationRequest,
 )
@@ -186,6 +187,27 @@ def build_result(request: Request, job_id: str) -> HsiInfo:
         raise HTTPException(status_code=404, detail="Job not found") from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.get("/quicklook/{job_id}", response_model=QuicklookInfo)
+def quicklook_result(request: Request, job_id: str) -> QuicklookInfo:
+    """Stage 1 of the two-stage build (started by /acquisition/sessions/.../quicklook)."""
+
+    try:
+        return request.app.state.hsi_service.get_quicklook(job_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Quicklook not found") from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.get("/quicklook/{job_id}/image")
+def quicklook_image(request: Request, job_id: str) -> FileResponse:
+    info = quicklook_result(request, job_id)
+    path = Path(info.image_path)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Quicklook image is missing")
+    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
 @router.get("/{hsi_id}/info", response_model=HsiInfo)

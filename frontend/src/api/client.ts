@@ -21,6 +21,9 @@ import type {
   BuildParams,
   Binning,
   AcquisitionSession,
+  QuicklookInfo,
+  SessionBuildRequest,
+  SessionDarkRequest,
   CameraProperty,
   CameraStatus,
   CaptureMode,
@@ -142,6 +145,31 @@ export const api = {
     request<AcquisitionSession>('/acquisition/sessions', { method: 'POST' }),
   getAcquisitionSession: (sessionId: string) =>
     request<AcquisitionSession>(`/acquisition/sessions/${sessionId}`),
+  /** Latest session (under 12 h old) with fresh camera/slider state, else a new one. */
+  resumeAcquisitionSession: () =>
+    request<AcquisitionSession>('/acquisition/sessions/resume', { method: 'POST' }),
+  /** Most recently changed session, to resume after a reload; null when there is none. */
+  getLatestAcquisitionSession: () =>
+    request<AcquisitionSession | null>('/acquisition/sessions/latest'),
+  /** Record the session dark (lens cap on); settings default to the auto-setup plan. */
+  startSessionDark: (sessionId: string, body: SessionDarkRequest = {}) =>
+    request<AcquisitionSession>(`/acquisition/sessions/${sessionId}/dark`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  /** Build stage 1: raw minus the session dark; the job id lands in the session's scan. */
+  startQuicklook: (sessionId: string, scanId: string) =>
+    request<AcquisitionSession>(`/acquisition/sessions/${sessionId}/scans/${scanId}/quicklook`, {
+      method: 'POST',
+    }),
+  /** Build stage 2: the saved cube, reflectance from the chosen PTFE lines. */
+  startSessionBuild: (sessionId: string, scanId: string, body: SessionBuildRequest) =>
+    request<AcquisitionSession>(`/acquisition/sessions/${sessionId}/scans/${scanId}/build`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  getQuicklook: (jobId: string) => request<QuicklookInfo>(`/hsi/quicklook/${jobId}`),
+  quicklookImageUrl: (jobId: string) => `${API}/hsi/quicklook/${jobId}/image`,
   startScan: (sessionId: string, plan: ScanPlanRequest) =>
     request<ScanStatus>(`/acquisition/sessions/${sessionId}/scans`, {
       method: 'POST',
@@ -298,4 +326,9 @@ export function wsStreamUrl(): string {
   const proto = window.location.protocol === 'https:' ? 'wss' : 'ws'
   const host = window.location.host
   return `${proto}://${host}/ws/stream`
+}
+
+/** Live scan, auto-setup, session and build events (services/web_api/routers/ws.py). */
+export function wsEventsUrl(): string {
+  return wsStreamUrl().replace(/\/ws\/stream$/, '/ws/events')
 }

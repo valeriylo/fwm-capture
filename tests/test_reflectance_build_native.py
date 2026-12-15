@@ -110,3 +110,45 @@ def test_dark_only_build_subtracts_dark_and_stray(recordings):
     assert cube.data.shape[0] == LINES
     # Raw counts minus dark and stray: the first PTFE line equals the panel signal.
     assert cube.data[0].min() >= 2000
+
+
+def test_quicklook_marks_the_ptfe_lines_the_reflectance_build_uses(recordings):
+    """Two-stage build: the quicklook's suggested lines give the same reflectance."""
+
+    source = dict(
+        source_path=str(recordings / "scan_frames"),
+        dark_current_path=str(recordings / "dark_frames"),
+    )
+    quicklook = HSIBuilderAdapter().quicklook(BuildParams(**source), recordings / "ql" / "scan.png")
+
+    lines = LINES - 4  # motion trim 2..LINES-3
+    assert (quicklook.lines, quicklook.samples) == (lines, SAMPLES)
+    assert quicklook.dark_subtracted and quicklook.motion_frames == [2, LINES - 3]
+    assert len(quicklook.white_fraction) == lines
+    # PTFE-only runs are [0, 48) and [78, 116) in trimmed lines; the 15-line
+    # margin by the object leaves [0, 33) as the longest clean strip.
+    assert quicklook.suggested_white_lines == [0, 33]
+    object_line = OBJECT_LINES.start - 2 + 5
+    assert quicklook.white_fraction[object_line] < quicklook.white_fraction_threshold <= quicklook.white_fraction[0]
+
+    image = cv2.imread(quicklook.image_path, cv2.IMREAD_UNCHANGED)
+    assert image.shape == (lines, SAMPLES) and image.dtype == np.uint8
+    assert image[object_line, 20] < image[5, 20]  # the object is darker than the panel
+
+    info = HSIBuilderAdapter().build(
+        BuildParams(**source, white_lines=tuple(quicklook.suggested_white_lines), output_format="envi"),
+        recordings / "out" / "scan",
+    )
+    assert info.white_reference_lines == 33
+    cube = load_cube(info.hsi_path)
+    obj = cube.data[OBJECT_LINES.start - 2:OBJECT_LINES.stop - 2, OBJECT_SAMPLES.start + 3:OBJECT_SAMPLES.stop - 3]
+    assert np.median(obj) == pytest.approx(0.3 * REFLECTANCE_SCALE, rel=0.01)
+
+
+def test_quicklook_without_dark_shows_raw_counts(recordings):
+    quicklook = HSIBuilderAdapter().quicklook(
+        BuildParams(source_path=str(recordings / "scan_frames"), trim_to_motion=False),
+        recordings / "ql" / "raw.png",
+    )
+    assert not quicklook.dark_subtracted
+    assert quicklook.lines == LINES and quicklook.motion_frames is None

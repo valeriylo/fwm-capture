@@ -10,6 +10,8 @@ from shared.schemas.acquisition import (
     StageProfile,
     ScanPlanRequest,
     ScanStatus,
+    SessionBuildRequest,
+    SessionDarkRequest,
     StageDecisionRequest,
 )
 
@@ -25,12 +27,90 @@ async def create_session(request: Request) -> AcquisitionSession:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
+@router.post("/sessions/resume", response_model=AcquisitionSession)
+async def resume_session(request: Request) -> AcquisitionSession:
+    """The latest session (under 12 h old) with fresh camera/slider state, else a new one."""
+
+    try:
+        return await request.app.state.acquisition_service.resume_or_create_session()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+# Declared before /sessions/{session_id} so "latest" is not taken for an id.
+@router.get("/sessions/latest", response_model=AcquisitionSession | None)
+async def latest_session(request: Request) -> AcquisitionSession | None:
+    """The most recently changed session (memory or disk), to resume after a reload."""
+
+    return request.app.state.acquisition_service.latest_session()
+
+
 @router.get("/sessions/{session_id}", response_model=AcquisitionSession)
 async def get_session(request: Request, session_id: str) -> AcquisitionSession:
     try:
         return request.app.state.acquisition_service.get_session(session_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post(
+    "/sessions/{session_id}/dark",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=AcquisitionSession,
+)
+async def start_session_dark(
+    request: Request,
+    session_id: str,
+    body: SessionDarkRequest,
+) -> AcquisitionSession:
+    """Record the session dark (lens cap on); progress arrives as session events."""
+
+    try:
+        return await request.app.state.acquisition_service.start_session_dark(session_id, body)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (RuntimeError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post(
+    "/sessions/{session_id}/scans/{scan_id}/quicklook",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=AcquisitionSession,
+)
+def start_quicklook(request: Request, session_id: str, scan_id: str) -> AcquisitionSession:
+    """Build stage 1: raw minus dark; the job id is in the session's scan record."""
+
+    try:
+        return request.app.state.acquisition_service.start_quicklook(session_id, scan_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (RuntimeError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post(
+    "/sessions/{session_id}/scans/{scan_id}/build",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=AcquisitionSession,
+)
+def start_session_build(
+    request: Request,
+    session_id: str,
+    scan_id: str,
+    body: SessionBuildRequest,
+) -> AcquisitionSession:
+    """Build stage 2: the saved cube, reflectance from the chosen PTFE lines."""
+
+    try:
+        output = getattr(request.app.state, "output_settings", None)
+        if output is not None:
+            output.validate_current()
+        return request.app.state.acquisition_service.start_session_build(session_id, scan_id, body)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (RuntimeError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.post(

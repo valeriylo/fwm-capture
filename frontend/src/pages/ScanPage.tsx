@@ -17,10 +17,11 @@ import {
   Typography,
 } from '@mui/material'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api/client'
 import { AutoSetupPanel } from '../components/AutoSetupPanel'
 import { PreviewCard } from '../components/PreviewCard'
+import { SessionBuildPanel } from '../components/SessionBuildPanel'
 import {
   SCAN_BINNING_OPTIONS,
   DEFAULT_CAPTURE_MODE,
@@ -30,8 +31,10 @@ import {
   RECORDING_FPS_MODES,
 } from '../constants/capture'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
+import { useLiveEvents } from '../hooks/useLiveEvents'
 import { usePreviewStream } from '../hooks/usePreviewStream'
-import type { AutoSetupPlan, Binning, RecordingConfig, RecordingStatus, Roi, ScanState, ScanStatus } from '../types/api'
+import type { AcquisitionSession, AutoSetupPlan, Binning, RecordingConfig, Roi, ScanState, ScanStatus } from '../types/api'
+import { darkMatchesSettings, describeFingerprint } from '../utils/sessionDark'
 
 const TERMINAL_SCAN_STATES = new Set<ScanState>(['completed', 'failed', 'cancelled'])
 const CAMERA_ACTIVE_STATES = new Set<ScanState>([
@@ -66,8 +69,6 @@ export function ScanPage() {
   const [mode, setMode] = useState<string>(DEFAULT_CAPTURE_MODE)
   const [appliedPlan, setAppliedPlan] = useState<AutoSetupPlan | null>(null)
   const [autoSetupRunning, setAutoSetupRunning] = useState(false)
-  // Dark frame: a short static recording with the lens cap on, at the scan's settings.
-  const [darkStatus, setDarkStatus] = useState<RecordingStatus | null>(null)
   const [exposure, setExposure] = useState(15000)
   const [gain, setGain] = useState(20)
   const [pixelFormat, setPixelFormat] = useState<(typeof PIXEL_FORMAT_OPTIONS)[number]['id']>(SCAN_DEFAULT_PIXEL_FORMAT)
@@ -96,17 +97,44 @@ export function ScanPage() {
     refetchInterval: 1500,
   })
 
+  // Scan, session and build updates arrive over /ws/events; polling below is the fallback.
+  const { connected: live } = useLiveEvents(!!cameraStatus?.connected)
+
+  // A reload resumes the session (and its dark); "Обновить режим" re-reads the
+  // slider state, "Новая сессия" starts over.
+  const sessionKey = ['acquisition-session', cameraStatus?.serial ?? 'default']
   const {
     data: session,
     error: sessionError,
     isFetching: sessionLoading,
-    refetch: createNewSession,
+    refetch: refreshSession,
   } = useQuery({
-    queryKey: ['acquisition-session', cameraStatus?.serial ?? 'default'],
-    queryFn: api.createAcquisitionSession,
+    queryKey: sessionKey,
+    queryFn: api.resumeAcquisitionSession,
     enabled: !!cameraStatus?.connected,
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
+  })
+  const { data: sessionRecord } = useQuery({
+    queryKey: ['acquisition-session-record', session?.session_id],
+    queryFn: () => api.getAcquisitionSession(session!.session_id),
+    enabled: !!session,
+    initialData: session,
+    refetchInterval: live ? false : 2000,
+  })
+  const record: AcquisitionSession | undefined = sessionRecord ?? session
+  const storeSession = useCallback(
+    (updated: AcquisitionSession) => queryClient.setQueryData(['acquisition-session-record', updated.session_id], updated),
+    [queryClient],
+  )
+  const newSession = useMutation({
+    mutationFn: api.createAcquisitionSession,
+    onSuccess: (created) => {
+      setError(null)
+      queryClient.setQueryData(sessionKey, created)
+      storeSession(created)
+    },
+    onError: (err: Error) => setError(err.message),
   })
 
   const { data: calibration } = useQuery({
@@ -146,7 +174,7 @@ export function ScanPage() {
     queryKey: ['scan', active?.scan_id],
     queryFn: () => api.getScan(active!.scan_id),
     enabled: !!active && !TERMINAL_SCAN_STATES.has(active.state),
-    refetchInterval: 250,
+    refetchInterval: live ? 2000 : 250,
   })
 
   useEffect(() => {
@@ -164,8 +192,12 @@ export function ScanPage() {
   const measuredFps = liveRecording?.measured_fps ?? (elapsedS > 0 ? frameCount / elapsedS : 0)
   const scanOpen = !!liveScan && !TERMINAL_SCAN_STATES.has(liveScan.state)
   const cameraBusy = !!liveScan && CAMERA_ACTIVE_STATES.has(liveScan.state)
-  const darkRunning = !!darkStatus && !['completed', 'failed', 'stopped'].includes(darkStatus.status)
-  const previewEnabled = !!cameraStatus?.connected && !cameraBusy && !autoSetupRunning && !darkRunning
+  const progress = liveScan?.progress
+  const dark = record?.dark
+  const darkRunning = dark?.state === 'recording'
+  // Another tab or client holds the camera for a scan, auto-setup or dark.
+  const busyElsewhere = !!cameraStatus?.busy_with && !scanOpen && !autoSetupRunning && !darkRunning
+  const previewEnabled = !!cameraStatus?.connected && !cameraBusy && !autoSetupRunning && !darkRunning && !busyElsewhere
 
   const debouncedExposure = useDebouncedValue(exposure, 350)
   const debouncedGain = useDebouncedValue(gain, 350)
@@ -206,8 +238,34 @@ export function ScanPage() {
       setUnlimited(false)
       setMaxDuration(Number(plan.expected_duration_s.toFixed(2)))
     }
+    // Binning and ROI were the form's when auto-setup ran; restoring them
+    // matters after a reload, so the scan matches the session dark.
+    const planned = plan.scan_request.camera_settings
+    const option = SCAN_BINNING_OPTIONS.find(
+      (item) => item.horizontal === planned.binning?.horizontal && item.vertical === planned.binning?.vertical,
+    )
+    if (option) setBinningId(option.id)
+    if (planned.roi) {
+      setRoiTouched(true)
+      setUseRoi(true)
+      setRoiX(planned.roi.x)
+      setRoiY(planned.roi.y)
+      setRoiWidth(planned.roi.width)
+      setRoiHeight(planned.roi.height)
+    }
     setAppliedPlan(plan)
   }, [])
+
+  // After a reload the form starts from defaults: put back the resumed
+  // session's auto-setup plan, so the scan matches the session dark. Only the
+  // plan a session already had when the page opened; a plan from an
+  // auto-setup in this page is applied with its own button, as before.
+  const sessionSeen = useRef<string | null>(null)
+  useEffect(() => {
+    if (!record || sessionSeen.current === record.session_id) return
+    sessionSeen.current = record.session_id
+    if (record.plan) applyPlan(record.plan)
+  }, [record, applyPlan])
 
   const showScan = useCallback(async (scanId: string) => {
     try {
@@ -236,32 +294,23 @@ export function ScanPage() {
     onError: (err: Error) => setError(err.message),
   })
 
+  // Session dark: recorded once by the backend with the scan's settings and
+  // subtracted automatically from every scan of the session that matches them.
   const recordDark = useMutation({
-    mutationFn: async () => {
-      const fps = Number(mode.split('@')[1]) || 10
-      const frameS = Math.max(exposure / 1e6, 1 / fps)
-      const stamp = new Date().toTimeString().slice(0, 5).replace(':', '')
-      const name = `dark_${Math.round(exposure / 1000)}ms_${gain}dB_${binning.horizontal}x${binning.vertical}_${stamp}`
-      let status = await api.startRecording({
-        ...cameraSettings,
-        max_duration_s: Math.max(3, Math.ceil(35 * frameS)),
-        output_name: name,
-      })
-      setDarkStatus(status)
-      while (!['completed', 'failed', 'stopped'].includes(status.status)) {
-        await new Promise((resolve) => setTimeout(resolve, 500))
-        status = await api.getRecording(status.recording_id)
-        setDarkStatus(status)
-      }
-      if (status.status === 'failed') throw new Error(status.error ?? 'Запись тёмного кадра не удалась')
-      return status
-    },
-    onSuccess: () => {
+    mutationFn: () => api.startSessionDark(session!.session_id, { camera_settings: cameraSettings, frames: 35 }),
+    onSuccess: (updated) => {
       setError(null)
-      queryClient.invalidateQueries({ queryKey: ['recording-files'] })
+      storeSession(updated)
     },
     onError: (err: Error) => setError(err.message),
   })
+  const darkState = dark?.state
+  useEffect(() => {
+    if (darkState === 'completed') queryClient.invalidateQueries({ queryKey: ['recording-files'] })
+  }, [darkState, queryClient])
+  const darkFits = dark?.state === 'completed' && darkMatchesSettings(dark.settings, cameraSettings)
+  const completedScans = record?.scans.filter((item) => item.state === 'completed' && !!item.file_path) ?? []
+  const buildScan = completedScans[completedScans.length - 1]
 
   const stop = useMutation({
     mutationFn: () => api.stopScan(liveScan!.scan_id),
@@ -297,14 +346,18 @@ export function ScanPage() {
             label={automated ? 'Автоматический слайдер' : 'Ручной режим слайдера'}
           />
         )}
-        <Button size="small" variant="outlined" onClick={() => void createNewSession()} disabled={sessionLoading || scanOpen}>
+        <Button size="small" variant="outlined" onClick={() => void refreshSession()} disabled={sessionLoading || scanOpen}>
           Обновить режим
+        </Button>
+        <Button size="small" onClick={() => newSession.mutate()} disabled={newSession.isPending || scanOpen || darkRunning}>
+          Новая сессия
         </Button>
       </Stack>
 
       {error && <Alert severity="error">{error}</Alert>}
       {sessionError && <Alert severity="error">Не удалось создать сессию: {(sessionError as Error).message}</Alert>}
       {sessionLoading && !session && <LinearProgress />}
+      {busyElsewhere && <Alert severity="info">Камера занята: {cameraStatus?.busy_with}. Превью и запуск — после завершения.</Alert>}
 
       {session && automated && !automatedPointsReady && (
         <Alert severity="warning">
@@ -456,22 +509,31 @@ export function ScanPage() {
                 Stop
               </Button>
               <Button
-                variant="outlined"
+                variant={darkFits ? 'outlined' : 'contained'}
+                color={darkFits ? 'primary' : 'secondary'}
                 onClick={() => recordDark.mutate()}
-                disabled={!cameraStatus?.connected || scanOpen || autoSetupRunning || recordDark.isPending}
+                disabled={!session || scanOpen || autoSetupRunning || darkRunning || recordDark.isPending || busyElsewhere}
               >
-                {recordDark.isPending ? 'Тёмный кадр…' : 'Тёмный кадр (крышка)'}
+                {darkRunning ? `Тёмный кадр… ${dark?.frame_count ?? 0}` : darkFits ? 'Переснять тёмный кадр' : 'Тёмный кадр (крышка)'}
               </Button>
               {cameraBusy && (
                 <Typography variant="body2" color="text.secondary">
-                  {elapsedS.toFixed(1)} с · {frameCount} кадров{measuredFps > 0 ? ` · ${measuredFps.toFixed(1)} fps` : ''}
+                  {elapsedS.toFixed(1)} с · {frameCount}{progress?.expected_frames ? ` / ${progress.expected_frames}` : ''} кадров
+                  {measuredFps > 0 ? ` · ${measuredFps.toFixed(1)} fps` : ''}
+                  {progress?.remaining_s != null ? ` · осталось ~${Math.ceil(progress.remaining_s)} с` : ''}
                 </Typography>
               )}
             </Stack>
+            {dark?.state === 'failed' && <Alert severity="error">Тёмный кадр: {dark.error}</Alert>}
+            {dark?.state === 'completed' && !darkFits && (
+              <Alert severity="warning">
+                Тёмный кадр сессии снят с другими настройками ({describeFingerprint(dark.settings)}). Наденьте крышку и запишите заново.
+              </Alert>
+            )}
             <Typography variant="caption" color="text.secondary">
-              {darkStatus?.status === 'completed'
-                ? `Тёмный кадр записан: ${darkStatus.file_path?.split('/').pop() ?? ''}, ${darkStatus.frame_count} кадров. Снимите крышку; на странице «Сборка HSI» выберите его как тёмный ток.`
-                : 'Тёмный кадр: наденьте крышку на объектив и нажмите кнопку — короткая запись с текущими экспозицией, усилением, ROI и биннингом (после автонастройки). При их смене запишите заново.'}
+              {darkFits && dark
+                ? `Тёмный кадр сессии: ${describeFingerprint(dark.settings)}, ${dark.frame_count} кадров. Снимите крышку — он вычитается автоматически из сканов с этими настройками.`
+                : 'Тёмный кадр: наденьте крышку на объектив и нажмите кнопку — короткая запись с текущими экспозицией, усилением, ROI и биннингом (после автонастройки). Один на сессию; при смене настроек запишите заново.'}
             </Typography>
           </Stack>
         </CardContent>
@@ -486,7 +548,12 @@ export function ScanPage() {
                 <Chip size="small" label={liveScan.plan.stage_mode === 'automated' ? 'automated' : 'manual'} />
                 {liveScan.telemetry && <Chip size="small" variant="outlined" label={`sync: ${liveScan.telemetry.sync_confidence}`} />}
               </Stack>
-              {cameraBusy && <LinearProgress />}
+              {cameraBusy &&
+                (progress?.fraction != null ? (
+                  <LinearProgress variant="determinate" value={progress.fraction * 100} />
+                ) : (
+                  <LinearProgress />
+                ))}
               {liveScan.error && <Alert severity="error">{liveScan.error}</Alert>}
               <Box sx={{ display: 'grid', gridTemplateColumns: '180px 1fr', gap: 1 }}>
                 <Typography color="text.secondary">Кадров</Typography><Typography>{frameCount}</Typography>
@@ -503,6 +570,8 @@ export function ScanPage() {
           </CardContent>
         </Card>
       )}
+
+      {record && buildScan && <SessionBuildPanel key={buildScan.scan_id} session={record} scan={buildScan} live={live} />}
     </Stack>
   )
 }

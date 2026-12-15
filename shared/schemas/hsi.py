@@ -144,6 +144,34 @@ class BuildJobStatus(BaseModel):
     stage: str | None = None
     message: str | None = None
     error: str | None = None
+    # "cube": a saved HSI (result at /build/{id}/result);
+    # "quicklook": stage 1 of the two-stage build (result at /quicklook/{id}).
+    kind: Literal["cube", "quicklook"] = "cube"
+
+
+class QuicklookInfo(BaseModel):
+    """Stage 1 of the two-stage build: raw minus dark, for checking and marking PTFE.
+
+    Line numbers are cube lines after the motion trim, the same numbering
+    ``BuildParams.white_lines`` uses in stage 2.
+    """
+
+    source_path: str
+    image_path: str = Field(description="8-bit PNG, lines down x samples across")
+    lines: int
+    samples: int
+    bands: int
+    wavelength_range_nm: list[float] | None = None
+    dark_subtracted: bool
+    motion_frames: list[int] | None = None
+    white_fraction: list[float] = Field(
+        description="Per line: share of samples at the white-panel level (1.0 = only PTFE)"
+    )
+    white_fraction_threshold: float = Field(description="A line counts as PTFE at or above this share")
+    min_white_lines: int = Field(description="The reflectance build needs at least this many PTFE lines")
+    suggested_white_lines: list[int] | None = Field(
+        None, description="Automatic PTFE range [start, end), or None when no clean strip was found"
+    )
 
 
 class HsiInfo(BaseModel):

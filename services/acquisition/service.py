@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
+import time
 import uuid
+from contextlib import nullcontext
+from pathlib import Path
 
+from shared.events import EventBus
 from shared.hardware_memory import HardwareMemory
 from shared.contracts.capture import ICaptureService
 from shared.contracts.stage import IStageController
@@ -13,8 +16,13 @@ from shared.schemas.acquisition import (
     AutoSetupRequest,
     AutoSetupState,
     AutoSetupStatus,
+    CaptureFingerprint,
     LightMeasurement,
     ScanPlanRequest,
+    SessionBuildRequest,
+    SessionDark,
+    SessionDarkRequest,
+    SessionScan,
     ScanState,
     ScanStatus,
     StageMode,
@@ -25,6 +33,7 @@ from shared.schemas.acquisition import (
 from .auto_setup import AutoSetupRunner
 from .orchestrator import ScanExecutionOutcome, ScanOrchestrator
 from .planning import build_scan_plan, convert_to_manual_plan
+from .sessions import SessionStore, dark_matches, dark_recording_config, scan_progress
 from .stage_profile import StageProfileStore
 
 _SETUP_TERMINAL = {
@@ -32,9 +41,18 @@ _SETUP_TERMINAL = {
     AutoSetupState.FAILED,
     AutoSetupState.CANCELLED,
 }
+# A session is one sitting at the rig. Past this age the page starts a new
+# one instead of resuming: the dark level drifts with sensor temperature.
+SESSION_RESUME_MAX_AGE_S = 12 * 3600
+# Live scan progress is pushed to the UI at most this often (state changes
+# are pushed at once); the orchestrator polls the recorder every 0.1 s.
+_PROGRESS_EVENT_INTERVAL_S = 1.0
 
 
 class AcquisitionService:
+    # Recorder status poll while the session dark is recorded (tests shorten it).
+    dark_poll_interval_s = 0.5
+
     def __init__(
         self,
         capture: ICaptureService,
@@ -45,10 +63,18 @@ class AcquisitionService:
         auto_setup_runner: AutoSetupRunner | None = None,
         calibration_dir: Path | None = None,
         memory: HardwareMemory | None = None,
+        events: EventBus | None = None,
+        sessions_dir: Path | None = None,
+        builds=None,
     ) -> None:
         self._capture = capture
         self._stage = stage
         self._memory = memory
+        self._events = events
+        self._builds = builds  # HsiBuildService: quicklook and build of session scans
+        self._session_store = SessionStore(sessions_dir)
+        self._dark_tasks: dict[str, asyncio.Task[None]] = {}
+        self._scan_published: dict[str, tuple[str, float]] = {}
         self._orchestrator = orchestrator or ScanOrchestrator(capture, stage)
         self._profiles = profile_store or StageProfileStore(None)
         self._auto_setup_runner = auto_setup_runner or AutoSetupRunner(
@@ -60,29 +86,253 @@ class AcquisitionService:
         self._setups: dict[str, AutoSetupStatus] = {}
         self._setup_tasks: dict[str, asyncio.Task[None]] = {}
 
-    async def create_session(self) -> AcquisitionSession:
+    async def _hardware_fields(self) -> dict:
+        """Camera and slider state; the slider decides automated or manual scans."""
+
         camera_status = await self._capture.get_status()
         slider_status = await self._stage.get_status(refresh=True)
         control_available = bool(slider_status.control_available)
-        session = AcquisitionSession(
-            session_id=f"session_{uuid.uuid4().hex[:12]}",
-            camera_connected=bool(camera_status.connected),
-            slider_connected=bool(slider_status.connected),
-            slider_control_available=control_available,
-            stage_mode=(
+        return {
+            "camera_connected": bool(camera_status.connected),
+            "slider_connected": bool(slider_status.connected),
+            "slider_control_available": control_available,
+            "stage_mode": (
                 StageMode.AUTOMATED
                 if slider_status.connected and control_available
                 else StageMode.MANUAL
             ),
+        }
+
+    async def create_session(self) -> AcquisitionSession:
+        session = AcquisitionSession(
+            session_id=f"session_{uuid.uuid4().hex[:12]}",
+            **await self._hardware_fields(),
         )
-        self._sessions[session.session_id] = session
-        return session
+        return self._store_session(session)
+
+    async def resume_or_create_session(self) -> AcquisitionSession:
+        """The latest session with fresh hardware state, or a new one.
+
+        A page reload keeps the session (and its dark); a session older than
+        SESSION_RESUME_MAX_AGE_S is not resumed.
+        """
+
+        latest = self.latest_session()
+        if latest is None or _age_s(latest.updated_at) > SESSION_RESUME_MAX_AGE_S:
+            return await self.create_session()
+        return self._update_session(latest.session_id, **await self._hardware_fields())
 
     def get_session(self, session_id: str) -> AcquisitionSession:
+        session = self._sessions.get(session_id)
+        if session is None:
+            # Saved by an earlier server run: its scans and dark stay usable.
+            session = self._session_store.load(session_id)
+            if session is None:
+                raise KeyError("Acquisition session not found")
+            self._sessions[session_id] = session
+        return session
+
+    def latest_session(self) -> AcquisitionSession | None:
+        """Most recently changed session, in memory or on disk (to resume after a reload)."""
+
+        newest = max(self._sessions.values(), key=lambda item: item.updated_at, default=None)
+        saved = self._session_store.latest()
+        if saved is not None and (newest is None or saved.updated_at > newest.updated_at):
+            self._sessions.setdefault(saved.session_id, saved)
+            newest = self._sessions[saved.session_id]
+        return newest
+
+    def _store_session(self, session: AcquisitionSession) -> AcquisitionSession:
+        session = session.model_copy(update={"updated_at": utc_now_iso()})
+        self._sessions[session.session_id] = session
+        self._session_store.save(session)
+        self._publish("session", session.session_id, session.model_dump(mode="json"))
+        return session
+
+    def _update_session(self, session_id: str, **updates) -> AcquisitionSession:
+        return self._store_session(self.get_session(session_id).model_copy(update=updates))
+
+    def _publish(self, event_type: str, event_id: str, data: dict) -> None:
+        if self._events is not None:
+            self._events.publish(event_type, event_id, data)
+
+    def _camera_lease(self, owner: str):
+        """Hold the camera for a whole job (services/capture/lease.py).
+
+        Test doubles of the capture service have no lease; they need none.
+        """
+
+        lease = getattr(self._capture, "camera_lease", None)
+        return lease.hold(owner) if lease is not None else nullcontext()
+
+    async def _require_camera_idle(self) -> None:
+        """Refuse to start a job while another camera job runs, with a clear reason."""
+
+        status = await self._capture.get_status()
+        if not status.connected:
+            raise RuntimeError("Камера не подключена")
+        busy = getattr(status, "busy_with", None)
+        if busy:
+            raise RuntimeError(f"Камера занята: {busy}")
+        if getattr(status, "recording_active", False):
+            raise RuntimeError("Камера занята: идёт запись. Остановите её и повторите.")
+        if getattr(status, "dark_current_active", False):
+            raise RuntimeError("Камера занята: идёт измерение профиля темновых токов.")
+        if getattr(status, "exposure_scan_active", False):
+            raise RuntimeError("Камера занята: идёт экспозиционное сканирование.")
+
+    def _has_active_dark(self) -> bool:
+        return any(not task.done() for task in self._dark_tasks.values())
+
+    def _busy_reason(self) -> str | None:
+        if self._has_active_scan():
+            return "Идёт скан"
+        if self._has_active_setup():
+            return "Идёт автонастройка"
+        if self._has_active_dark():
+            return "Идёт запись тёмного кадра"
+        return None
+
+    # ------------------------------------------------------------ session dark
+
+    async def start_session_dark(self, session_id: str, request: SessionDarkRequest) -> AcquisitionSession:
+        """Record the session dark (lens cap on) with the scan's camera settings.
+
+        Settings come from the request or, by default, from the last
+        auto-setup plan, so the dark matches the scan that follows.
+        """
+
+        session = self.get_session(session_id)
+        busy = self._busy_reason()
+        if busy:
+            raise RuntimeError(f"{busy}; тёмный кадр — после завершения")
+        settings = request.camera_settings
+        if settings is None:
+            if session.plan is None:
+                raise ValueError("Сначала выполните автонастройку или передайте настройки камеры")
+            settings = session.plan.scan_request.camera_settings
+        await self._require_camera_idle()
+        config = dark_recording_config(settings, request.frames)
+        self._update_session(
+            session_id,
+            dark=SessionDark(state="recording", settings=CaptureFingerprint.from_config(config)),
+        )
+        self._dark_tasks[session_id] = asyncio.create_task(self._execute_dark(session_id, config))
+        return self.get_session(session_id)
+
+    async def _execute_dark(self, session_id: str, config) -> None:
+        def update_dark(**updates) -> None:
+            dark = self.get_session(session_id).dark
+            if dark is not None:
+                self._update_session(session_id, dark=dark.model_copy(update=updates))
+
         try:
-            return self._sessions[session_id]
-        except KeyError as exc:
-            raise KeyError("Acquisition session not found") from exc
+            with self._camera_lease(f"тёмный кадр ({session_id})"):
+                status = await self._capture.start_recording(config)
+                update_dark(recording_id=status.recording_id)
+                while status.status not in {"completed", "failed", "stopped"}:
+                    await asyncio.sleep(self.dark_poll_interval_s)
+                    status = await self._capture.get_recording_status(status.recording_id)
+                    update_dark(frame_count=status.frame_count)
+            if status.status == "failed":
+                raise RuntimeError(status.error or "Запись тёмного кадра не удалась")
+            if status.status == "stopped" or not status.file_path:
+                raise RuntimeError("Запись тёмного кадра остановлена")
+            update_dark(state="completed", file_path=status.file_path, frame_count=status.frame_count, error=None)
+            self._refresh_dark_matches(session_id)
+        except asyncio.CancelledError:
+            update_dark(state="failed", error="Отменено")
+            raise
+        except Exception as exc:
+            update_dark(state="failed", error=str(exc))
+
+    # ------------------------------------------------------- two-stage build
+
+    def start_quicklook(self, session_id: str, scan_id: str) -> AcquisitionSession:
+        """Stage 1: raw minus the session dark, as an image and a PTFE suggestion."""
+
+        session, scan = self._finished_scan(session_id, scan_id)
+        params = self._build_params(session, scan, output_name=f"{Path(scan.file_path).stem}_quicklook")
+        job_id = self._require_builds().start_quicklook(params)
+        return self._set_scan_job(session_id, scan_id, quicklook_job_id=job_id)
+
+    def start_session_build(
+        self, session_id: str, scan_id: str, request: SessionBuildRequest
+    ) -> AcquisitionSession:
+        """Stage 2: the saved cube, reflectance from the PTFE lines by default."""
+
+        session, scan = self._finished_scan(session_id, scan_id)
+        if request.reflectance and not scan.dark_matches:
+            raise ValueError(
+                "Для коэффициента отражения нужен тёмный кадр этой сессии с теми же настройками камеры"
+            )
+        params = self._build_params(
+            session,
+            scan,
+            output_name=request.output_name or Path(scan.file_path).stem,
+            output_format=request.output_format,
+            white_lines=request.white_lines if request.reflectance else None,
+            white_from_scene=request.reflectance and request.white_lines is None,
+            illumination_field=request.reflectance,
+            stray_light_correction=scan.dark_matches,
+        )
+        job_id = self._require_builds().start_build(params)
+        return self._set_scan_job(session_id, scan_id, build_job_id=job_id)
+
+    def _require_builds(self):
+        if self._builds is None:
+            raise RuntimeError("Сборка HSI недоступна")
+        return self._builds
+
+    def _finished_scan(self, session_id: str, scan_id: str) -> tuple[AcquisitionSession, SessionScan]:
+        session = self.get_session(session_id)
+        scan = next((item for item in session.scans if item.scan_id == scan_id), None)
+        if scan is None:
+            raise KeyError("Scan not found in this session")
+        if scan.state != ScanState.COMPLETED or not scan.file_path:
+            raise ValueError("Скан ещё не завершён или не сохранён")
+        return session, scan
+
+    @staticmethod
+    def _build_params(session: AcquisitionSession, scan: SessionScan, **overrides):
+        """Build settings for a slider scan of this session.
+
+        'recorded' takes the spectral grid saved with the recording (the laser
+        calibration of this rig); the motion trim keeps only the lines taken
+        while the slider moved; the session dark is used when it matches.
+        """
+
+        from shared.schemas.hsi import BuildParams
+
+        values = {
+            "source_path": scan.file_path,
+            "calibration_profile": "recorded",
+            "output_format": "envi",
+            "trim_to_motion": True,
+            "stray_light_correction": False,
+            "white_from_scene": False,
+            "illumination_field": False,
+            "dark_current_path": session.dark.file_path if scan.dark_matches and session.dark else None,
+        }
+        values.update(overrides)
+        return BuildParams(**values)
+
+    def _set_scan_job(self, session_id: str, scan_id: str, **job_ids) -> AcquisitionSession:
+        session = self.get_session(session_id)
+        scans = [
+            item.model_copy(update=job_ids) if item.scan_id == scan_id else item
+            for item in session.scans
+        ]
+        return self._update_session(session_id, scans=scans)
+
+    def _refresh_dark_matches(self, session_id: str) -> None:
+        session = self.get_session(session_id)
+        scans = [
+            scan.model_copy(update={"dark_matches": dark_matches(session, scan.settings)})
+            for scan in session.scans
+        ]
+        if scans != session.scans:
+            self._update_session(session_id, scans=scans)
 
     async def start_scan(
         self,
@@ -90,11 +340,10 @@ class AcquisitionService:
         request: ScanPlanRequest,
     ) -> ScanStatus:
         session = self.get_session(session_id)
-        if self._has_active_scan() or self._has_active_setup():
-            raise RuntimeError("Другая съёмка или автонастройка уже выполняется")
-        camera_status = await self._capture.get_status()
-        if not camera_status.connected:
-            raise RuntimeError("Камера не подключена")
+        busy = self._busy_reason()
+        if busy:
+            raise RuntimeError(f"{busy}; новый скан — после завершения")
+        await self._require_camera_idle()
 
         slider_status = await self._stage.get_status(refresh=True)
         plan = build_scan_plan(request, session, slider_status)
@@ -104,6 +353,20 @@ class AcquisitionService:
             plan=plan,
         )
         self._scans[scan.scan_id] = scan
+        settings = CaptureFingerprint.from_config(plan.camera_settings)
+        self._update_session(
+            session_id,
+            scans=[
+                *session.scans,
+                SessionScan(
+                    scan_id=scan.scan_id,
+                    state=scan.state,
+                    settings=settings,
+                    dark_matches=dark_matches(session, settings),
+                ),
+            ],
+        )
+        self._publish_scan(scan, force=True)
 
         if plan.stage_mode == StageMode.AUTOMATED and not slider_status.control_available:
             scan = scan.model_copy(
@@ -248,11 +511,10 @@ class AcquisitionService:
         request: AutoSetupRequest,
     ) -> AutoSetupStatus:
         self.get_session(session_id)
-        if self._has_active_scan() or self._has_active_setup():
-            raise RuntimeError("Другая съёмка или автонастройка уже выполняется")
-        camera_status = await self._capture.get_status()
-        if not camera_status.connected:
-            raise RuntimeError("Камера не подключена")
+        busy = self._busy_reason()
+        if busy:
+            raise RuntimeError(f"{busy}; автонастройка — после завершения")
+        await self._require_camera_idle()
         setup = AutoSetupStatus(
             setup_id=f"setup_{uuid.uuid4().hex[:12]}",
             session_id=session_id,
@@ -304,14 +566,17 @@ class AcquisitionService:
                 slider.connected and slider.control_available and slider.points_ready
             )
             profile = self._profiles.load(slider.device_id)
-            outcome = await self._auto_setup_runner.run(
-                request,
-                automated=automated,
-                stage_start=float(slider.point_a) if slider.point_a is not None else None,
-                stage_end=float(slider.point_b) if slider.point_b is not None else None,
-                profile=profile,
-                on_progress=on_progress,
-            )
+            # The probe passes move the slider between camera calls: hold the
+            # camera so no other client starts a preview or recording in a gap.
+            with self._camera_lease(f"автонастройка {setup_id}"):
+                outcome = await self._auto_setup_runner.run(
+                    request,
+                    automated=automated,
+                    stage_start=float(slider.point_a) if slider.point_a is not None else None,
+                    stage_end=float(slider.point_b) if slider.point_b is not None else None,
+                    profile=profile,
+                    on_progress=on_progress,
+                )
             for motion in outcome.motions:
                 profile = self._profiles.learn_from_motion(slider.device_id, motion)
             self._replace_setup(
@@ -322,6 +587,8 @@ class AcquisitionService:
                 plan=outcome.plan,
                 error=None,
             )
+            # The session keeps the plan: the dark and the scan reuse its settings.
+            self._update_session(setup.session_id, plan=outcome.plan)
         except asyncio.CancelledError:
             self._replace_setup(
                 setup_id,
@@ -349,7 +616,9 @@ class AcquisitionService:
 
     def _replace_setup(self, setup_id: str, **updates) -> None:
         updates["updated_at"] = utc_now_iso()
-        self._setups[setup_id] = self.get_auto_setup(setup_id).model_copy(update=updates)
+        setup = self.get_auto_setup(setup_id).model_copy(update=updates)
+        self._setups[setup_id] = setup
+        self._publish("auto_setup", setup_id, setup.model_dump(mode="json"))
 
     def _has_active_setup(self) -> bool:
         return any(
@@ -362,7 +631,7 @@ class AcquisitionService:
         )
 
     async def shutdown(self) -> None:
-        for task in self._setup_tasks.values():
+        for task in [*self._setup_tasks.values(), *self._dark_tasks.values()]:
             if not task.done():
                 task.cancel()
         active = [task for task in self._tasks.values() if not task.done()]
@@ -381,15 +650,19 @@ class AcquisitionService:
             updates = {"state": state, "recording": recording}
             if recording is not None:
                 updates["recording_id"] = recording.recording_id
+                updates["progress"] = scan_progress(scan.plan, recording)
             self._replace_scan(scan_id, **updates)
 
         try:
-            outcome = await self._orchestrator.execute(
-                scan.plan,
-                scan_id=scan.scan_id,
-                session_id=scan.session_id,
-                on_state=on_state,
-            )
+            # Held from the move to A until the recording is closed: slider
+            # moves happen between camera calls (see services/capture/lease.py).
+            with self._camera_lease(f"скан {scan_id}"):
+                outcome = await self._orchestrator.execute(
+                    scan.plan,
+                    scan_id=scan.scan_id,
+                    session_id=scan.session_id,
+                    on_state=on_state,
+                )
         except Exception as exc:
             outcome = ScanExecutionOutcome(
                 state=ScanState.FAILED,
@@ -429,7 +702,36 @@ class AcquisitionService:
 
     def _replace_scan(self, scan_id: str, **updates) -> None:
         updates["updated_at"] = utc_now_iso()
-        self._scans[scan_id] = self.get_scan(scan_id).model_copy(update=updates)
+        scan = self.get_scan(scan_id).model_copy(update=updates)
+        self._scans[scan_id] = scan
+        self._publish_scan(scan)
+        self._sync_session_scan(scan)
+
+    def _publish_scan(self, scan: ScanStatus, *, force: bool = False) -> None:
+        """Push the scan to the UI: at once on a state change, else at most once a second."""
+
+        now = time.monotonic()
+        last_state, last_time = self._scan_published.get(scan.scan_id, ("", 0.0))
+        if force or scan.state.value != last_state or now - last_time >= _PROGRESS_EVENT_INTERVAL_S:
+            self._scan_published[scan.scan_id] = (scan.state.value, now)
+            self._publish("scan", scan.scan_id, scan.model_dump(mode="json"))
+
+    def _sync_session_scan(self, scan: ScanStatus) -> None:
+        """Mirror the scan's state and output file into its session record."""
+
+        session = self._sessions.get(scan.session_id)
+        if session is None:
+            return
+        file_path = scan.recording.file_path if scan.recording is not None else None
+        scans = []
+        changed = False
+        for item in session.scans:
+            if item.scan_id == scan.scan_id and (item.state != scan.state or item.file_path != file_path):
+                item = item.model_copy(update={"state": scan.state, "file_path": file_path})
+                changed = True
+            scans.append(item)
+        if changed:
+            self._update_session(session.session_id, scans=scans)
 
     def _has_active_scan(self, *, exclude_scan_id: str | None = None) -> bool:
         terminal = {ScanState.COMPLETED, ScanState.FAILED, ScanState.CANCELLED}
@@ -437,3 +739,15 @@ class AcquisitionService:
             scan_id != exclude_scan_id and scan.state not in terminal
             for scan_id, scan in self._scans.items()
         )
+
+
+def _age_s(timestamp: str) -> float:
+    from datetime import datetime, timezone
+
+    try:
+        then = datetime.fromisoformat(timestamp)
+    except ValueError:
+        return float("inf")
+    if then.tzinfo is None:
+        then = then.replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - then).total_seconds()

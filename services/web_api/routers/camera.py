@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, model_validator
 from shared.schemas.hsi import Binning, Roi
 from shared.schemas.camera import CameraStatus
 from services.dark_current.acquisition import DarkCurrentBusyError
+from services.capture.lease import CameraBusyError
 
 
 
@@ -83,7 +84,7 @@ async def camera_connect(request: Request, body: ConnectRequest | None = None) -
 
         return await service.connect(serial=serial)
 
-    except DarkCurrentBusyError as exc:
+    except (DarkCurrentBusyError, CameraBusyError) as exc:
 
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 

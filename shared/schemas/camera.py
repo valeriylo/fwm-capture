@@ -16,6 +16,9 @@ class CameraStatus(BaseModel):
     recording_active: bool = False
     dark_current_active: bool = False
     exposure_scan_active: bool = False
+    # Long job that owns the camera (slider scan, auto-setup, session dark);
+    # other camera actions are refused with 409 until it ends.
+    busy_with: str | None = None
     error: str | None = None
 
 

@@ -173,6 +173,64 @@ Min/max вычисляются до преобразования в JPEG, пос
 
 Создаёт сессию, проверяет доступность камеры и stage и выбирает `automated` либо `manual`.
 
+Сессия — один подход к стенду: план автонастройки, один тёмный кадр и сканы
+с их сборками. Запись сессии сохраняется в `data/sessions/<session_id>.json`
+после каждого изменения и переживает перезапуск сервера (задачи, которые
+шли в момент перезапуска, помечаются `failed`).
+
+```json
+{
+  "session_id": "session_…", "stage_mode": "automated",
+  "plan": { "...": "последний план автонастройки" },
+  "dark": { "state": "completed", "settings": {"exposure_us": 190000, "gain_db": 6.9, "pixel_format": "mono16",
+            "binning": {"horizontal": 2, "vertical": 2}, "roi": {"x": 0, "y": 780, "width": 2048, "height": 272}},
+            "file_path": ".../dark_190ms_6.9dB_2x2_153507.avi", "frame_count": 40 },
+  "scans": [ { "scan_id": "scan_…", "state": "completed", "file_path": ".../scan_001.avi",
+               "dark_matches": true, "quicklook_job_id": "build_…", "build_job_id": "build_…" } ]
+}
+```
+
+### POST `/acquisition/sessions/resume` · GET `/acquisition/sessions/latest` · GET `/acquisition/sessions/{session_id}`
+
+`resume` — последняя сессия моложе 12 ч с обновлённым состоянием камеры и
+слайдера, иначе новая. Так перезагрузка страницы не теряет тёмный кадр.
+`latest` — последняя сессия без изменений (или `null`).
+
+### POST `/acquisition/sessions/{session_id}/dark`
+
+Тёмный кадр сессии (крышка на объективе), 202. Тело
+`{"camera_settings": RecordingConfig | null, "frames": 35}`; без
+`camera_settings` берутся настройки скана из плана автонастройки. Запись
+`dark_<эксп>ms_<усил>dB_<биннинг>_<HHMMSS>`, длительность = кадры × период
+кадра + 1 с. Ход — в `dark` сессии и событиях `session`.
+
+Тёмный кадр вычитается автоматически из каждого скана сессии с теми же
+настройками (`dark_matches`): экспозиция ±1 %, усиление ±0.05 дБ, тот же
+формат, биннинг и ROI; fps не важен.
+
+### POST `/acquisition/sessions/{session_id}/scans/{scan_id}/quicklook`
+
+Сборка, этап 1 (202): сырые − тёмный кадр сессии, без сохранения куба.
+За несколько секунд даёт изображение и предложенные строки PTFE. Id задачи —
+в `scans[].quicklook_job_id`, результат — `GET /hsi/quicklook/{job_id}`.
+
+### POST `/acquisition/sessions/{session_id}/scans/{scan_id}/build`
+
+Сборка, этап 2 (202): сохранённый куб. Тёмный кадр сессии подставляется сам.
+
+```json
+{
+  "reflectance": true,          // false — только сырые − тёмный, PTFE не нужен
+  "white_lines": [285, 557],    // строки PTFE [начало, конец) по быстрому просмотру; null — найти автоматически
+  "output_format": "envi",
+  "output_name": null           // по умолчанию — имя записи скана
+}
+```
+
+Для отражения нужен тёмный кадр сессии с настройками скана (иначе 409).
+Профиль калибровки `recorded`, обрезка по движению, рассеянный свет и карта
+освещения включены. Id задачи — в `scans[].build_job_id`.
+
 ### POST `/acquisition/sessions/{session_id}/scans`
 
 Создаёт единый `ScanPlan` и асинхронно запускает полный проход. В автоматическом режиме `stage_start`/`stage_end` можно не передавать: используются сохранённые A/B.
@@ -195,7 +253,15 @@ Min/max вычисляются до преобразования в JPEG, пос
 
 ### GET `/acquisition/scans/{scan_id}`
 
-Возвращает состояние оркестратора, запись и телеметрию.
+Возвращает состояние оркестратора, запись и телеметрию. Во время записи —
+`progress`: `frames`, `expected_frames` (по плану), `elapsed_s`,
+`remaining_s`, `fraction` (0–1).
+
+Скан, автонастройка и тёмный кадр сессии держат камеру целиком
+(`services/capture/lease.py`). Пока они идут, превью, запись, замер света,
+профиль темновых токов и экспозиционное сканирование от других клиентов
+отклоняются с 409 «Камера занята: скан scan_…». Остановка (`stop`) не
+блокируется. `GET /camera/status` показывает владельца в `busy_with`.
 
 ### POST `/acquisition/scans/{scan_id}/stage-decision`
 
@@ -583,18 +649,34 @@ Body: `measurement_ids`, `minimum_nm`, `maximum_nm`, `channels`, `direction`
 }
 ```
 
-### WebSocket `/ws/jobs/{job_id}`
+### GET `/hsi/quicklook/{job_id}` · GET `/hsi/quicklook/{job_id}/image`
 
-Стрим прогресса сборки.
+Результат этапа 1 сборки. `image` — PNG 8 бит, строки скана сверху вниз.
 
 ```json
 {
-  "type": "progress",
-  "progress": 0.65,
-  "stage": "export",
-  "message": "..."
+  "lines": 1461, "samples": 1024, "bands": 125, "wavelength_range_nm": [402.6, 996.4],
+  "dark_subtracted": true, "motion_frames": [5, 1465],
+  "white_fraction": [0.99, "...по строке: доля точек на уровне PTFE"],
+  "white_fraction_threshold": 0.98, "min_white_lines": 20,
+  "suggested_white_lines": [285, 557]
 }
 ```
+
+Номера строк — после обрезки по движению, как в `white_lines` этапа 2.
+
+### WebSocket `/ws/events`
+
+События скана, автонастройки, сессии и сборки (только сервер → клиент):
+
+```json
+{ "type": "scan" | "auto_setup" | "session" | "build", "id": "scan_…", "data": { }, "ts": "2026-12-15T15:35:07+00:00" }
+```
+
+`data` — тот же объект, что отдаёт REST для этого id (`ScanStatus`,
+`AutoSetupStatus`, сессия, `BuildJobStatus` с `kind: cube | quicklook`).
+Прогресс скана — не чаще раза в секунду, смена состояния — сразу. События —
+уведомления: пропущенное после переподключения клиент перечитывает по REST.
 
 ---
 

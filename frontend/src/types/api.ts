@@ -58,6 +58,8 @@ export interface CameraStatus {
   recording_active: boolean
   dark_current_active?: boolean
   exposure_scan_active?: boolean
+  /** Long job that owns the camera (slider scan, auto-setup, session dark). */
+  busy_with?: string | null
   error: string | null
 }
 
@@ -280,14 +282,93 @@ export type ScanState =
   | 'failed'
   | 'cancelled'
 
+/** Camera settings a dark frame must share with a scan (fps excluded). */
+export interface CaptureFingerprint {
+  exposure_us: number
+  gain_db: number
+  pixel_format: string
+  binning: Binning
+  roi?: Roi | null
+}
+
+/** Dark frame recorded once per session with the lens cap on. */
+export interface SessionDark {
+  state: 'recording' | 'completed' | 'failed'
+  settings: CaptureFingerprint
+  recording_id?: string | null
+  file_path?: string | null
+  frame_count: number
+  created_at: string
+  error?: string | null
+}
+
+export interface SessionScan {
+  scan_id: string
+  state: ScanState
+  settings: CaptureFingerprint
+  file_path?: string | null
+  /** The session dark has this scan's settings and is subtracted automatically. */
+  dark_matches: boolean
+  quicklook_job_id?: string | null
+  build_job_id?: string | null
+}
+
 export interface AcquisitionSession {
   session_id: string
   created_at: string
+  updated_at: string
   camera_connected: boolean
   slider_connected: boolean
   slider_control_available: boolean
   stage_mode: StageMode
+  plan?: AutoSetupPlan | null
+  dark?: SessionDark | null
+  scans: SessionScan[]
 }
+
+export interface SessionDarkRequest {
+  camera_settings?: RecordingConfig | null
+  frames?: number
+}
+
+/** Stage 2 of the two-stage build; white_lines are quicklook line numbers [start, end). */
+export interface SessionBuildRequest {
+  reflectance?: boolean
+  white_lines?: [number, number] | null
+  output_format?: 'envi' | 'tiff'
+  output_name?: string | null
+}
+
+export interface ScanProgress {
+  frames: number
+  expected_frames?: number | null
+  elapsed_s: number
+  remaining_s?: number | null
+  fraction?: number | null
+}
+
+/** Stage 1 of the two-stage build: raw minus dark, for checking and marking PTFE. */
+export interface QuicklookInfo {
+  source_path: string
+  image_path: string
+  lines: number
+  samples: number
+  bands: number
+  wavelength_range_nm?: [number, number] | null
+  dark_subtracted: boolean
+  motion_frames?: [number, number] | null
+  white_fraction: number[]
+  white_fraction_threshold: number
+  min_white_lines: number
+  suggested_white_lines?: [number, number] | null
+}
+
+/** Message on /ws/events; data is the object the REST endpoint for this id returns. */
+export type LiveEvent =
+  | { type: 'scan'; id: string; data: ScanStatus; ts: string }
+  | { type: 'auto_setup'; id: string; data: AutoSetupStatus; ts: string }
+  | { type: 'session'; id: string; data: AcquisitionSession; ts: string }
+  | { type: 'build'; id: string; data: BuildJobStatus; ts: string }
 
 export interface ScanPlanRequest {
   camera_settings: RecordingConfig
@@ -347,6 +428,7 @@ export interface ScanStatus {
   updated_at: string
   recording_id?: string | null
   recording?: RecordingStatus | null
+  progress?: ScanProgress | null
   telemetry?: ScanTelemetry | null
   recovery_actions: Array<'retry' | 'manual' | 'cancel'>
   error?: string | null
@@ -377,6 +459,7 @@ export interface BuildJobStatus {
   stage?: string | null
   message?: string | null
   error?: string | null
+  kind?: 'cube' | 'quicklook'
 }
 
 export interface HsiInfo {

@@ -36,6 +36,7 @@ from services.web_api.routers import (
     zifon,
 )
 from services.zifon.service import ZifonService
+from shared.events import EventBus
 from shared.hardware_memory import HardwareMemory
 from shared.paths import (
     CALIBRATION_DIR,
@@ -62,6 +63,8 @@ async def lifespan(app: FastAPI):
     ensure_default_profiles(CALIBRATION_DIR, PROJECT_ROOT)
 
     app.state.output_settings = OutputSettings(DATA_DIR)
+    app.state.event_bus = EventBus()
+    app.state.event_bus.bind(asyncio.get_running_loop())
     hardware_memory = HardwareMemory(DATA_DIR / "settings" / "hardware.json")
     app.state.capture_service = CaptureService(
         recordings_dir=app.state.output_settings.recordings_dir,
@@ -71,13 +74,6 @@ async def lifespan(app: FastAPI):
         zifon=app.state.zifon_service,
     )
     app.state.slider_service = YcOnionSliderService(memory=hardware_memory)
-    app.state.acquisition_service = AcquisitionService(
-        capture=app.state.capture_service,
-        stage=app.state.slider_service,
-        profile_store=StageProfileStore(CALIBRATION_DIR / "stage"),
-        calibration_dir=CALIBRATION_DIR,
-        memory=hardware_memory,
-    )
     hsi_backend = os.environ.get("HSI_BACKEND", "native")
     if hsi_backend in {"fw-monitor", "fw_monitor_hs"}:
         hsi_backend = "native"
@@ -87,6 +83,17 @@ async def lifespan(app: FastAPI):
         backend=hsi_backend,
         calibration_dir=CALIBRATION_DIR,
         dark_current_dir=DARK_CURRENT_DIR,
+        events=app.state.event_bus,
+    )
+    app.state.acquisition_service = AcquisitionService(
+        capture=app.state.capture_service,
+        stage=app.state.slider_service,
+        profile_store=StageProfileStore(CALIBRATION_DIR / "stage"),
+        calibration_dir=CALIBRATION_DIR,
+        memory=hardware_memory,
+        events=app.state.event_bus,
+        sessions_dir=DATA_DIR / "sessions",
+        builds=app.state.hsi_service,
     )
     app.state.calibration_service = CalibrationService(PROJECT_ROOT / "calib.json", CALIBRATION_DIR)
     app.state.calibration_dir = CALIBRATION_DIR

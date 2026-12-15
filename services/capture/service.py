@@ -16,6 +16,7 @@ from shared.schemas.hsi import Binning, Roi
 from shared.schemas.recording import RecordingConfig, RecordingStatus
 from tis_camera.light_probe import LightProbeSettings, LightStats
 
+from .lease import CameraLease
 from .manager import CameraManager
 from .preview import PreviewController
 from .recording import RecordingController
@@ -29,6 +30,7 @@ class CaptureService:
     # Class defaults keep partially constructed services (tests) consistent.
     _memory: HardwareMemory | None = None
     _probe_active = False
+    _lease: CameraLease | None = None
 
     def __init__(
         self,
@@ -63,6 +65,14 @@ class CaptureService:
             calibration_dir.parent / "exposure_scans",
         )
 
+    @property
+    def camera_lease(self) -> CameraLease:
+        """Held by acquisition jobs for their whole run (see lease.py)."""
+
+        if self._lease is None:
+            self._lease = CameraLease()
+        return self._lease
+
     @contextmanager
     def _camera_operation(self):
         controller = getattr(self, "_dark_current", None)
@@ -75,6 +85,7 @@ class CaptureService:
     async def start_exposure_scan(self, request):
         from .exposure_scan import CameraOperationPendingError
 
+        self.camera_lease.check("Экспозиционное сканирование")
         loop = asyncio.get_running_loop()
         deadline = loop.time() + EXPOSURE_SCAN_START_WAIT_S
         while True:
@@ -108,6 +119,7 @@ class CaptureService:
         return await self._run(self._dark_current.plan, request)
 
     async def start_dark_current(self, request: dict) -> dict:
+        self.camera_lease.check("Профиль темновых токов")
         return await self._run(self._dark_current.start, request)
 
     def get_dark_current_job(self, job_id: str) -> dict:
@@ -133,6 +145,7 @@ class CaptureService:
         return await loop.run_in_executor(self._executor, lambda: func(*args, **kwargs))
 
     async def connect(self, serial: str | None = None) -> CameraStatus:
+        self.camera_lease.check("Подключение камеры")
         with self._camera_operation():
             if self._recording.is_recording():
                 raise RuntimeError("Cannot connect while recording is in progress")
@@ -152,6 +165,7 @@ class CaptureService:
             return status.model_copy(update={"remembered_serial": status.serial})
 
     async def disconnect(self) -> None:
+        self.camera_lease.check("Отключение камеры")
         with self._camera_operation():
             await self._run(self._preview.stop)
             if self._recording.is_recording():
@@ -178,6 +192,7 @@ class CaptureService:
                 "dark_current_active": dark is not None,
                 "exposure_scan_active": getattr(self, "_exposure_scan", None) is not None and self._exposure_scan.active() is not None,
                 "recording_active": active is not None and active.status in {"recording", "processing"},
+                "busy_with": self.camera_lease.owner,
             }
         )
 
@@ -188,6 +203,7 @@ class CaptureService:
         return await self._run(self._manager.get_properties)
 
     async def set_properties(self, values: dict[str, float | int | str]) -> list[CameraProperty]:
+        self.camera_lease.check("Изменение свойств камеры")
         with self._camera_operation():
             self._preview.camera_properties_changed(values)
             return await self._run(self._manager.set_properties, values)
@@ -205,6 +221,7 @@ class CaptureService:
         statistics_y_end: int | None = None,
         dark_current_profile: str | None = None,
     ) -> None:
+        self.camera_lease.check("Превью")
         with self._camera_operation():
             if self._recording.is_recording():
                 raise RuntimeError("Cannot start preview during recording")
@@ -252,6 +269,7 @@ class CaptureService:
         return self._preview.get_latest_sample()
 
     async def sample_calibration(self, rect: dict, frame_count: int = 8, expected_settings: dict | None = None) -> dict:
+        self.camera_lease.check("Замер калибровки")
         with self._camera_operation():
             if self._recording.is_recording():
                 raise RuntimeError("Cannot sample calibration during recording or processing")
@@ -262,6 +280,7 @@ class CaptureService:
             return result
 
     async def start_recording(self, config: RecordingConfig) -> RecordingStatus:
+        self.camera_lease.check("Запись")
         with self._camera_operation():
             if not self._manager.is_connected:
                 raise RuntimeError("Camera is not connected")
@@ -291,6 +310,7 @@ class CaptureService:
         queries stay responsive; the camera lock is taken per camera call.
         """
 
+        self.camera_lease.check("Замер освещённости")
         if not self._manager.is_connected:
             raise RuntimeError("Camera is not connected")
         if self._recording.is_recording():
