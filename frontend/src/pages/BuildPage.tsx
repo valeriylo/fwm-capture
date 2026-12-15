@@ -261,7 +261,10 @@ export function BuildPage() {
         </CardContent>
       </Card>
 
-      <SpectralCalibrationCard profile={profile} recordings={files?.files ?? []} />
+      {/* The laser calibration is one per rig and always lives in the 'default'
+          profile (services/calibration/device_import.py: LASER_CALIBRATED_PROFILE),
+          whatever calibration the build above uses. */}
+      <SpectralCalibrationCard profile="default" recordings={files?.files ?? []} />
       <StageCalibrationCard recordings={files?.files ?? []} />
 
       {job && (
