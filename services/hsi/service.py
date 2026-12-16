@@ -33,6 +33,7 @@ import numpy as np
 
 from services.hsi.builder import ROI, build_cube, load_build_metadata, preprocess_frame
 from services.hsi.formats import save_cube
+from services.hsi.quality import line_runs, raw_clipping
 from shared.morphology import binary_erosion, uniform_filter1d
 from shared.schemas.hsi import BuildJobStatus, BuildParams, HsiInfo, QuicklookInfo
 from tis_camera.build_metadata import build_metadata_path_for_source
@@ -667,6 +668,10 @@ class HSIBuilderAdapter:
         spectral_geometry, hsi = loaded.spectral_geometry, loaded.hsi
         dark, dark_native, dark_path = loaded.dark, loaded.dark_native, loaded.dark_path
 
+        # Clipped detector samples: only the raw scan shows them, so count now,
+        # before any correction changes the values (all recorded lines).
+        clipping = raw_clipping(hsi.data, hsi.wavelengths)
+
         # 4. Stray light, on the full pass (before the motion trim).
         stray_floor = None
         if dark is not None and params.stray_light_correction:
@@ -682,6 +687,7 @@ class HSIBuilderAdapter:
         # 6. White reference -> reflectance, or plain dark subtraction.
         white = None
         white_lines = None
+        white_runs = None
         illumination = None
         fit_rms = None
         if params.white_reference_path:
@@ -697,6 +703,7 @@ class HSIBuilderAdapter:
                 base = dark if dark is not None else np.zeros(hsi.data.shape[1:], np.float32)
                 mask = scene_white_lines(hsi.data, base)
             white_lines = int(mask.sum())
+            white_runs = line_runs(mask)
             if white_lines < MIN_WHITE_LINES:
                 raise ValueError(
                     f"Белый эталон: найдено {white_lines} строк только с PTFE (нужно ≥ {MIN_WHITE_LINES}). "
@@ -720,14 +727,40 @@ class HSIBuilderAdapter:
             progress(0.8, "subtracting dark current")
             _subtract_dark(hsi, dark)
 
-        # 7. Increasing wavelength order, then save.
+        # 7. Increasing wavelength order, then save. The cube header keeps how
+        # it was made, so an exported cube explains itself without the job file
+        # (read back by services/hsi/review.py).
         _apply_band_order(hsi, build_params)
+        hsi.metadata["processing"] = {
+            "built_at": datetime.now(timezone.utc).isoformat(),
+            "source_path": str(source_path),
+            "calibration_profile": params.calibration_profile,
+            "dark": {
+                "path": str(dark_path) if dark_path is not None else None,
+                "profile": params.dark_current_profile,
+            },
+            "white": {
+                "source": "file" if params.white_reference_path else "lines" if white_runs is not None else None,
+                "path": params.white_reference_path,
+                "runs": white_runs,
+                "lines": white_lines,
+                "panel_reflectance": params.white_reflectance if white is not None else None,
+            },
+            "stray_light_floor": float(stray_floor) if stray_floor is not None else None,
+            "illumination_range": (
+                [float(illumination[1].min()), float(illumination[1].max())] if illumination is not None else None
+            ),
+            "illumination_fit_rms": float(fit_rms) if fit_rms is not None else None,
+            "motion_frames": [int(value) for value in motion] if motion else None,
+            "raw_clipping": clipping.model_dump() if clipping is not None else None,
+        }
         progress(0.9, "saving HSI")
         info = _save_hsi_cube(hsi, output_path, params.output_format or "tiff")
         info.reflectance_scale_factor = REFLECTANCE_SCALE if white is not None else None
         info.white_reference_lines = white_lines
         info.motion_frames = list(motion) if motion else None
         info.stray_light_floor = stray_floor
+        info.raw_clipping = clipping
         if illumination is not None:
             info.illumination_range = [float(illumination[1].min()), float(illumination[1].max())]
             info.illumination_fit_rms = fit_rms
@@ -756,6 +789,7 @@ class HSIBuilderAdapter:
 
         loaded = self._load(params, progress)
         hsi = loaded.hsi
+        clipping = raw_clipping(hsi.data, hsi.wavelengths)
         motion = trim_to_motion(hsi, loaded.metadata_path) if params.trim_to_motion else None
         progress(0.8, "quicklook")
         base = loaded.dark if loaded.dark is not None else np.zeros(hsi.data.shape[1:], np.float32)
@@ -785,6 +819,7 @@ class HSIBuilderAdapter:
             white_fraction_threshold=WHITE_LINE_FRACTION,
             min_white_lines=MIN_WHITE_LINES,
             suggested_white_lines=list(suggested) if suggested is not None else None,
+            raw_clipping=clipping,
         )
 
 
@@ -961,6 +996,30 @@ class HsiBuildService:
         self._persist_job(job)
         job.thread.start()
         return job_id
+
+    def latest_job_record(self, kind: str, matches: Callable[[dict], bool]) -> dict | None:
+        """Newest saved job record of ``kind`` that ``matches`` (the review and
+        export screens use it to find how a cube was built).
+
+        Reads the job files in ``jobs_dir``: they outlive the server, while
+        ``_jobs`` holds only this run's jobs. Unreadable files are skipped.
+        """
+
+        newest: dict | None = None
+        if not self.jobs_dir.is_dir():
+            return None
+        for path in self.jobs_dir.glob("build_*.json"):
+            try:
+                record = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if record.get("kind", "cube") != kind or record.get("status") != "completed":
+                continue
+            if not matches(record):
+                continue
+            if newest is None or str(record.get("updated_at", "")) > str(newest.get("updated_at", "")):
+                newest = record
+        return newest
 
     def get_job_status(self, job_id: str) -> BuildJobStatus:
         with self._lock:

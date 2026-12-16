@@ -1,11 +1,11 @@
-import { Alert, Box, Button, Stack, Typography } from '@mui/material'
+import { Alert, Box, Button, LinearProgress, Stack, Typography } from '@mui/material'
+import { useQuery } from '@tanstack/react-query'
 import { Link as RouterLink } from 'react-router-dom'
 import { api } from '../../api/client'
 import type { ScanWorkflow } from '../../hooks/useScanWorkflow'
-import { MONO_FONT } from '../../theme'
-import { RgbComposer } from '../RgbComposer'
+import { CubeReview } from '../review/CubeReview'
+import { ReviewSections } from '../review/ReviewSections'
 import { SessionBuildPanel } from '../SessionBuildPanel'
-import { StatGrid } from './CaptureSteps'
 
 /**
  * Step 8: quicklook, PTFE lines, reflectance cube (components/SessionBuildPanel,
@@ -18,30 +18,35 @@ export function BuildStep({ flow }: { flow: ScanWorkflow }) {
 }
 
 /**
- * Step 9: the built cube in colour (components/RgbComposer, milestone 3) and
- * its files. The full review and export screen is milestone 5.
+ * Step 9: the built cube (components/review/CubeReview, milestone 5): colour,
+ * spectra at clicked points, and where each part of it came from with its
+ * check. Export is its own screen (pages/ExportPage).
  */
 export function ViewStep({ flow }: { flow: ScanWorkflow }) {
   const result = flow.buildResult
+  const review = useQuery({
+    // The build job id changes on a rebuild under the same name.
+    queryKey: ['hsi-review', result?.hsi_id, flow.buildScan?.build_job_id],
+    queryFn: () => api.getHsiReview(result!.hsi_id),
+    enabled: !!result,
+  })
   if (!result) return <Alert severity="info">Сначала соберите куб (шаг «Сборка и отражение»).</Alert>
+  const id = encodeURIComponent(result.hsi_id)
   return (
-    <Stack spacing={2}>
-      <Typography sx={{ fontFamily: MONO_FONT, overflowWrap: 'anywhere' }}>{result.hsi_id}</Typography>
-      <StatGrid items={[
-        { label: 'Строк × точек', value: `${result.height} × ${result.width}` },
-        { label: 'Каналов', value: String(result.bands) },
-        { label: 'Данные', value: result.reflectance_scale_factor ? 'отражение' : 'сырые − тёмный' },
-      ]} />
+    <Stack spacing={3}>
+      {review.isPending && <LinearProgress />}
+      {review.error && <Alert severity="error">{review.error.message}</Alert>}
+      {review.data && <CubeReview review={review.data} />}
+      {review.data && (
+        <Box>
+          <Typography variant="subtitle2" sx={{ mb: 0.5 }}>Как получен куб</Typography>
+          <ReviewSections sections={review.data.sections} columns={2} />
+        </Box>
+      )}
       <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
-        <Button variant="contained" component={RouterLink} to={`/viewer?hsi=${encodeURIComponent(result.hsi_id)}`}>
-          Открыть в просмотре
-        </Button>
-        <Button variant="outlined" href={api.downloadUrl(result.hsi_path)}>Скачать данные</Button>
-        {result.hdr_path && <Button variant="outlined" href={api.downloadUrl(result.hdr_path)}>Скачать .hdr</Button>}
+        <Button variant="contained" component={RouterLink} to={`/viewer/export?hsi=${id}`}>Выгрузка</Button>
+        <Button variant="outlined" component={RouterLink} to={`/viewer?hsi=${id}`}>Открыть в просмотре</Button>
       </Stack>
-      <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 2, bgcolor: 'background.paper' }}>
-        <RgbComposer key={result.hsi_id} info={result} />
-      </Box>
     </Stack>
   )
 }

@@ -5,6 +5,7 @@ import { CapturePage } from './pages/CapturePage'
 import { ScanPage } from './pages/ScanPage'
 import { ConnectionPage } from './pages/ConnectionPage'
 import { ViewerPage } from './pages/ViewerPage'
+import { ExportPage } from './pages/ExportPage'
 import { CalibrationPage } from './pages/CalibrationPage'
 import { DarkCurrentPage } from './pages/DarkCurrentPage'
 
@@ -20,6 +21,7 @@ export default function App() {
         <Route path="dark-current" element={<DarkCurrentPage />} />
         <Route path="build" element={<BuildPage />} />
         <Route path="viewer" element={<ViewerPage />} />
+        <Route path="viewer/export" element={<ExportPage />} />
         <Route path="stream" element={<Navigate to="/capture" replace />} />
       </Route>
     </Routes>

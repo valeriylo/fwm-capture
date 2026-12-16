@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
@@ -56,6 +57,10 @@ def list_recording_files(request: Request):
     return {"files": files}
 
 
+def _modified_at(path: Path) -> str:
+    return datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc).isoformat()
+
+
 @router.get("/hsi")
 def list_hsi_files(request: Request):
     _, hsi_dir = _output_dirs(request)
@@ -78,6 +83,7 @@ def list_hsi_files(request: Request):
                     "format": "tiff" if suffix in {".tiff", ".tif"} else suffix.lstrip("."),
                     "hdr_path": None,
                     "size_bytes": path.stat().st_size,
+                    "modified_at": _modified_at(path),
                 }
             )
             seen_ids.add(path.stem)
@@ -94,6 +100,7 @@ def list_hsi_files(request: Request):
                     "format": "envi",
                     "hdr_path": str(hdr_path) if hdr_path.is_file() else None,
                     "size_bytes": path.stat().st_size,
+                    "modified_at": _modified_at(path),
                 }
             )
             seen_ids.add(hsi_id)

@@ -5,8 +5,12 @@ import dataclasses
 import json
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Request, status
-from fastapi.responses import FileResponse, Response
+from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi.responses import FileResponse, Response, StreamingResponse
+
+from services.hsi.export import EXPORT_PARTS, export_plan, export_sources, stream_zip
+from services.hsi.quality import point_spectrum
+from services.hsi.review import build_review
 
 from services.hsi.viewer import (
     HsiNotFoundError,
@@ -19,7 +23,11 @@ from services.hsi.viewer import (
 from shared.schemas.hsi import (
     BuildJobStatus,
     BuildParams,
+    CubeExportFormat,
+    ExportPlan,
     HsiInfo,
+    HsiReview,
+    HsiSpectrum,
     QuicklookInfo,
     RgbPresetInfo,
     RgbSynthesisRequest,
@@ -269,3 +277,133 @@ def hsi_rgb(hsi_id: str, body: RgbSynthesisRequest, request: Request):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+# --- review and export (milestone 5) ----------------------------------------
+
+
+def _load_cube(hsi_id: str, request: Request):
+    try:
+        path = resolve_hsi_path(hsi_id, request.app.state.hsi_service.hsi_dir)
+        return path, load_hsi_cube(path)
+    except HsiNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+def _same_file(value, path: Path) -> bool:
+    try:
+        return bool(value) and Path(value).resolve() == path.resolve()
+    except OSError:
+        return False
+
+
+def _cube_job(request: Request, path: Path) -> dict | None:
+    """The newest completed build that wrote this cube file."""
+
+    return request.app.state.hsi_service.latest_job_record(
+        "cube", lambda record: _same_file((record.get("result") or {}).get("hsi_path"), path))
+
+
+def _quicklook_job(request: Request, job: dict | None) -> dict | None:
+    source = ((job or {}).get("params") or {}).get("source_path")
+    if not source:
+        return None
+    return request.app.state.hsi_service.latest_job_record(
+        "quicklook", lambda record: (record.get("params") or {}).get("source_path") == source)
+
+
+def _session(request: Request, cube):
+    session_id = ((cube.metadata or {}).get("acquisition") or {}).get("session_id")
+    service = getattr(request.app.state, "acquisition_service", None)
+    if not session_id or service is None:
+        return None
+    try:
+        return service.get_session(session_id)
+    except KeyError:
+        return None
+
+
+def _review(hsi_id: str, request: Request):
+    path, cube = _load_cube(hsi_id, request)
+    job = _cube_job(request, path)
+    session = _session(request, cube)
+    review = build_review(hsi_id, path, cube, hsi_to_info(hsi_id, path, cube), job=job, session=session)
+    return path, cube, job, session, review
+
+
+@router.get("/{hsi_id}/review", response_model=HsiReview)
+def hsi_review(hsi_id: str, request: Request):
+    """Where the cube came from, with a check per part (services/hsi/review.py)."""
+
+    return _review(hsi_id, request)[4]
+
+
+@router.get("/{hsi_id}/spectrum", response_model=HsiSpectrum)
+def hsi_spectrum(
+    hsi_id: str,
+    request: Request,
+    x: int = Query(..., description="Sample, across the slit"),
+    y: int = Query(..., description="Line, along the pass"),
+    radius: int = Query(1, ge=0, le=10),
+):
+    path, cube = _load_cube(hsi_id, request)
+    info = hsi_to_info(hsi_id, path, cube)
+    try:
+        mean, std, pixels = point_spectrum(cube.data, x, y, radius, info.reflectance_scale_factor)
+    except IndexError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return HsiSpectrum(
+        x=x, y=y, radius=radius, pixels=pixels, wavelengths_nm=info.wavelengths_nm,
+        mean=[float(value) for value in mean], std=[float(value) for value in std],
+        unit="reflectance" if info.reflectance_scale_factor else "counts",
+    )
+
+
+@router.get("/{hsi_id}/export", response_model=ExportPlan)
+def hsi_export_plan(hsi_id: str, request: Request):
+    """Parts of the export archive and their sizes (services/hsi/export.py)."""
+
+    path, cube = _load_cube(hsi_id, request)
+    job = _cube_job(request, path)
+    return export_plan(export_sources(hsi_id, path, cube, job=job, quicklook_job=_quicklook_job(request, job)))
+
+
+@router.get("/{hsi_id}/export.zip")
+def hsi_export_zip(
+    hsi_id: str,
+    request: Request,
+    parts: list[str] = Query(default=list(EXPORT_PARTS)),
+    cube_format: CubeExportFormat | None = Query(None, description="Default: the format the cube was built in"),
+):
+    unknown = sorted(set(parts) - set(EXPORT_PARTS))
+    if unknown:
+        raise HTTPException(status_code=400, detail=f"Unknown export parts: {', '.join(unknown)}")
+    path, cube, job, session, review = _review(hsi_id, request)
+    sources = export_sources(hsi_id, path, cube, job=job, quicklook_job=_quicklook_job(request, job))
+    chosen = set(parts)
+    if "raw" in chosen and not sources.raw:
+        raise HTTPException(status_code=409, detail="Запись скана для этого куба не найдена")
+    if "dark" in chosen and not sources.dark:
+        raise HTTPException(status_code=409, detail="Куб собран без тёмного кадра")
+
+    def report() -> dict:
+        return {
+            "review": review.model_dump(mode="json"),
+            "cube_metadata": cube.metadata,
+            "build_job": job,
+            "session": session.model_dump(mode="json") if session is not None else None,
+        }
+
+    def render_rgb() -> bytes:
+        return synthesize_rgb_png(cube, RgbSynthesisRequest(mode="natural"))
+
+    # A converted cube is written next to the data (same disk), then removed.
+    temp_root = Path(request.app.state.hsi_service.hsi_dir).parent / "exports"
+    body = stream_zip(
+        sources, chosen, cube_format or sources.native_format,
+        load_cube=lambda: cube, render_rgb=render_rgb, report=report, temp_root=temp_root,
+    )
+    return StreamingResponse(body, media_type="application/zip", headers={
+        "Content-Disposition": f'attachment; filename="{hsi_id}.zip"',
+        "Cache-Control": "no-store",
+    })

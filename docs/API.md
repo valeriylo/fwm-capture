@@ -694,19 +694,49 @@ Body: `measurement_ids`, `minimum_nm`, `maximum_nm`, `channels`, `direction`
 
 ### GET `/hsi/{hsi_id}/spectrum`
 
-Спектр в точке.
+Спектр в точке: среднее и разброс по квадрату (2·radius+1)² пикселей.
 
-**Query:** `?x=512&y=256`
+**Query:** `?x=512&y=256&radius=1` — `x` поперёк щели (0…width−1), `y` вдоль
+прохода (0…height−1), `radius` 0–10. Вне куба — 400.
 
 **Response:**
 ```json
 {
-  "x": 512,
-  "y": 256,
-  "wavelengths_nm": [400, 402, "..."],
-  "values": [0.12, 0.15, "..."]
+  "x": 512, "y": 256, "radius": 1, "pixels": 9,
+  "wavelengths_nm": [402.6, 407.4, "..."],
+  "mean": [0.31, 0.29, "..."],
+  "std": [0.02, 0.01, "..."],
+  "unit": "reflectance"
 }
 ```
+
+`unit`: `reflectance` (уже поделено на `reflectance scale factor`) или
+`counts` у куба без отражения.
+
+### GET `/hsi/{hsi_id}/review`
+
+Как получен куб и проверка каждого этапа (`services/hsi/review.py`).
+Сведения берутся из `.hdr`, файла задания сборки и сессии.
+
+```json
+{
+  "hsi": { "...": "как /info" },
+  "sections": [
+    { "id": "scan", "title": "Съёмка", "state": "ok",
+      "value": "скорость ±5,3 % · без пропусков кадров", "detail": null,
+      "facts": [{ "label": "Экспозиция", "value": "190 мс · 6,9 дБ" }] }
+  ],
+  "ptfe_lines": [[285, 557]],
+  "ptfe_spectrum": [0.99, "..."],
+  "ptfe_window_nm": [450, 950],
+  "session_id": "session_…", "scan_id": "scan_…", "build_job_id": "build_…"
+}
+```
+
+`id` блоков по порядку: `cube`, `scan`, `sensor`, `dark`, `white`,
+`spectral`. `state`: `ok`, `warn`, `bad`, `unknown` (проверить нечем); у
+`cube` — `null`. Пороги — в `docs/SCANNER_PIPELINE_RU.md`, раздел «Просмотр
+и проверка куба». `ptfe_lines` — полуинтервалы [начало, конец).
 
 ### POST `/hsi/{hsi_id}/rgb`
 
@@ -741,20 +771,38 @@ Body: `measurement_ids`, `minimum_nm`, `maximum_nm`, `channels`, `direction`
 `GET /hsi/{hsi_id}/info` отдаёт `reflectance_scale_factor` (null у куба без
 отражения).
 
-### POST `/hsi/{hsi_id}/export`
+### GET `/hsi/{hsi_id}/export`
 
-Экспорт на диск.
+Что можно выгрузить и сколько это весит (`services/hsi/export.py`).
 
-**Body:**
 ```json
 {
-  "format": "geotiff",
-  "include_sidecars": true,
-  "bands": "all"
+  "hsi_id": "rigtest_scan_001",
+  "native_format": "envi",
+  "cube_sizes": { "envi": 374038190, "tiff": 374038190 },
+  "parts": [
+    { "id": "raw", "available": true, "size_bytes": 222986568, "files": 1471, "reason": null },
+    { "id": "dark", "available": false, "size_bytes": null, "files": 0, "reason": "Куб собран без тёмного кадра" },
+    { "id": "report", "available": true, "size_bytes": null, "files": 1, "reason": null }
+  ]
 }
 ```
 
-**Поддерживаемые `format`:** `geotiff`, `tiff`, `mat`, `npy`, `dat`, `hsi`
+Части: `cube`, `raw`, `dark`, `images`, `report`. `files` — число файлов;
+`size_bytes` — `null`, если размер известен только после записи (небольшие
+PNG и JSON). Размер куба в другом формате — оценка.
+
+### GET `/hsi/{hsi_id}/export.zip`
+
+Архив, пишется по ходу скачивания.
+
+**Query:** `?parts=cube&parts=raw&parts=report&cube_format=tiff` — `parts`
+можно повторять (по умолчанию все), `cube_format`: `tiff`, `envi`, `both`
+(по умолчанию — формат сборки).
+
+Ответ `application/zip`, `Content-Disposition: attachment; filename="<id>.zip"`.
+Неизвестная часть — 400; `raw` или `dark`, которых нет, — 409. Состав
+архива — в `docs/SCANNER_PIPELINE_RU.md`, раздел «Выгрузка».
 
 ---
 
@@ -763,6 +811,9 @@ Body: `measurement_ids`, `minimum_nm`, `maximum_nm`, `channels`, `direction`
 ### GET `/files/recordings`
 
 ### GET `/files/hsi`
+
+Собранные кубы. У каждого `modified_at` (ISO 8601, время изменения файла
+данных) — «Просмотр» сортирует по нему.
 
 ### GET `/files/download?path=...`
 

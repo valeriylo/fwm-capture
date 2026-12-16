@@ -149,6 +149,22 @@ class BuildJobStatus(BaseModel):
     kind: Literal["cube", "quicklook"] = "cube"
 
 
+class RawClipping(BaseModel):
+    """Detector samples at full scale in the raw scan (before dark and white).
+
+    A clipped sample has lost its true value; no correction brings it back,
+    and in a reflectance cube it reads too low. Counted over every recorded
+    line and the cube's spectral bands (services/hsi/quality.py: raw_clipping).
+    """
+
+    peak: int = Field(description="Highest raw value in the scan")
+    full_scale: int = Field(description="Largest value of the sample type (65535 for 16 bit)")
+    threshold: int = Field(description="A sample counts as clipped at or above this value (99 % of full scale)")
+    clipped_pixels: int = Field(description="Line x sample positions with at least one clipped band")
+    pixels: int = Field(description="All line x sample positions")
+    clipped_range_nm: list[float] | None = Field(None, description="Shortest and longest clipped wavelength")
+
+
 class QuicklookInfo(BaseModel):
     """Stage 1 of the two-stage build: raw minus dark, for checking and marking PTFE.
 
@@ -169,6 +185,7 @@ class QuicklookInfo(BaseModel):
     )
     white_fraction_threshold: float = Field(description="A line counts as PTFE at or above this share")
     min_white_lines: int = Field(description="The reflectance build needs at least this many PTFE lines")
+    raw_clipping: RawClipping | None = None
     suggested_white_lines: list[int] | None = Field(
         None, description="Automatic PTFE range [start, end), or None when no clean strip was found"
     )
@@ -191,6 +208,80 @@ class HsiInfo(BaseModel):
     illumination_range: list[float] | None = None
     stray_light_floor: float | None = Field(None, description="Median subtracted stray light, raw units")
     illumination_fit_rms: float | None = None
+    raw_clipping: RawClipping | None = None
+
+
+ReviewState = Literal["ok", "warn", "bad", "unknown"]
+
+
+class ReviewFact(BaseModel):
+    label: str
+    value: str
+
+
+class ReviewSection(BaseModel):
+    """One part of where a cube came from, with its check (services/hsi/review.py).
+
+    ``state`` is None for plain facts (the cube itself); otherwise the check
+    result, and ``value`` says it in a few words. The review screen shows each
+    section once, so a value appears in one place only.
+    """
+
+    id: Literal["cube", "scan", "sensor", "dark", "white", "spectral"]
+    title: str
+    state: ReviewState | None = None
+    value: str | None = None
+    detail: str | None = None
+    facts: list[ReviewFact] = Field(default_factory=list)
+
+
+class HsiReview(BaseModel):
+    hsi: HsiInfo
+    sections: list[ReviewSection]
+    ptfe_lines: list[list[int]] | None = Field(
+        None, description="White-reference lines as [start, end) runs, cube line numbers"
+    )
+    ptfe_spectrum: list[float] | None = Field(
+        None, description="Mean PTFE reflectance per band (same order as hsi.wavelengths_nm)"
+    )
+    ptfe_window_nm: list[float] | None = Field(
+        None, description="Wavelengths over which the panel evenness is judged; outside, the lamp is weak"
+    )
+    session_id: str | None = None
+    scan_id: str | None = None
+    build_job_id: str | None = None
+
+
+class HsiSpectrum(BaseModel):
+    x: int = Field(description="Sample (across the slit)")
+    y: int = Field(description="Line (along the pass)")
+    radius: int = Field(description="Mean over a (2r+1) x (2r+1) window, clipped at the edges")
+    pixels: int
+    wavelengths_nm: list[float]
+    mean: list[float]
+    std: list[float]
+    unit: Literal["reflectance", "counts"]
+
+
+ExportPartId = Literal["cube", "raw", "dark", "images", "report"]
+CubeExportFormat = Literal["tiff", "envi", "both"]
+
+
+class ExportPart(BaseModel):
+    id: ExportPartId
+    available: bool
+    size_bytes: int | None = Field(None, description="None when only known after writing (small generated files)")
+    files: int = 0
+    reason: str | None = Field(None, description="Why the part is unavailable")
+
+
+class ExportPlan(BaseModel):
+    """What GET /hsi/{id}/export.zip can include (services/hsi/export.py)."""
+
+    hsi_id: str
+    native_format: Literal["tiff", "envi"]
+    cube_sizes: dict[str, int] = Field(description="Cube size per format; the other one is converted on export")
+    parts: list[ExportPart]
 
 
 class ExportRequest(BaseModel):

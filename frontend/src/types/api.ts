@@ -361,6 +361,7 @@ export interface QuicklookInfo {
   white_fraction_threshold: number
   min_white_lines: number
   suggested_white_lines?: [number, number] | null
+  raw_clipping?: RawClipping | null
 }
 
 /** Message on /ws/events; data is the object the REST endpoint for this id returns. */
@@ -494,6 +495,72 @@ export interface HsiInfo {
   reflectance_scale_factor?: number | null
   white_reference_lines?: number | null
   motion_frames?: number[] | null
+  raw_clipping?: RawClipping | null
+}
+
+/** Detector samples at full scale in the raw scan (services/hsi/quality.py). */
+export interface RawClipping {
+  peak: number
+  full_scale: number
+  threshold: number
+  clipped_pixels: number
+  pixels: number
+  clipped_range_nm?: [number, number] | null
+}
+
+export type ReviewState = 'ok' | 'warn' | 'bad' | 'unknown'
+export type ReviewSectionId = 'cube' | 'scan' | 'sensor' | 'dark' | 'white' | 'spectral'
+
+/** One part of a cube's history with its check (services/hsi/review.py). */
+export interface ReviewSection {
+  id: ReviewSectionId
+  title: string
+  state?: ReviewState | null
+  value?: string | null
+  detail?: string | null
+  facts: Array<{ label: string; value: string }>
+}
+
+export interface HsiReview {
+  hsi: HsiInfo
+  sections: ReviewSection[]
+  /** White-reference lines as [start, end) runs, cube line numbers. */
+  ptfe_lines?: Array<[number, number]> | null
+  ptfe_spectrum?: number[] | null
+  ptfe_window_nm?: [number, number] | null
+  session_id?: string | null
+  scan_id?: string | null
+  build_job_id?: string | null
+}
+
+export interface HsiSpectrum {
+  x: number
+  y: number
+  radius: number
+  pixels: number
+  wavelengths_nm: number[]
+  mean: number[]
+  std: number[]
+  unit: 'reflectance' | 'counts'
+}
+
+export type ExportPartId = 'cube' | 'raw' | 'dark' | 'images' | 'report'
+export type CubeExportFormat = 'tiff' | 'envi' | 'both'
+
+export interface ExportPart {
+  id: ExportPartId
+  available: boolean
+  size_bytes?: number | null
+  files: number
+  reason?: string | null
+}
+
+/** GET /hsi/{id}/export: what the archive can hold (services/hsi/export.py). */
+export interface ExportPlan {
+  hsi_id: string
+  native_format: 'tiff' | 'envi'
+  cube_sizes: Record<string, number>
+  parts: ExportPart[]
 }
 
 export interface FileEntry {
@@ -503,6 +570,7 @@ export interface FileEntry {
   hsi_id?: string
   format?: string
   hdr_path?: string | null
+  modified_at?: string | null
 }
 
 export type SamplingMode = 'lines' | 'duration' | 'step'

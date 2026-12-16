@@ -35,6 +35,11 @@ import type {
   DarkCurrentJob,
   DarkCurrentProfile,
   HsiInfo,
+  HsiReview,
+  HsiSpectrum,
+  ExportPlan,
+  ExportPartId,
+  CubeExportFormat,
   RecordingConfig,
   RecordingStatus,
   Roi,
@@ -328,6 +333,17 @@ export const api = {
     return response.blob()
   },
   downloadUrl: (path: string) => `/api/v1/files/download?path=${encodeURIComponent(path)}`,
+  // Review and export (milestone 5, services/hsi/review.py and export.py).
+  getHsiReview: (hsiId: string) => request<HsiReview>(`/hsi/${encodeURIComponent(hsiId)}/review`),
+  getHsiSpectrum: (hsiId: string, x: number, y: number, radius = 1) =>
+    request<HsiSpectrum>(`/hsi/${encodeURIComponent(hsiId)}/spectrum?x=${x}&y=${y}&radius=${radius}`),
+  getExportPlan: (hsiId: string) => request<ExportPlan>(`/hsi/${encodeURIComponent(hsiId)}/export`),
+  /** Streamed ZIP; open as a plain link so the browser shows its own download progress. */
+  exportZipUrl: (hsiId: string, parts: ExportPartId[], cubeFormat: CubeExportFormat) => {
+    const query = new URLSearchParams(parts.map((part) => ['parts', part]))
+    query.set('cube_format', cubeFormat)
+    return `${API}/hsi/${encodeURIComponent(hsiId)}/export.zip?${query}`
+  },
 }
 
 export function wsStreamUrl(): string {

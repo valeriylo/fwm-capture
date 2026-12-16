@@ -51,7 +51,7 @@ const ALL_SECTIONS = [...MAIN_SECTIONS, ...RIG_SECTIONS]
 const SIDEBAR_WIDTH = 264
 
 /** Pages laid out edge to edge in the content area (their own panes). */
-const FULL_BLEED = ['/scan']
+const FULL_BLEED = ['/scan', '/viewer']
 const WIDE = ['/capture', '/dark-current', '/calibration']
 
 function NavItem({ section, active, onClick }: { section: Section; active: boolean; onClick?: () => void }) {
@@ -143,8 +143,8 @@ export function Layout() {
         {MAIN_SECTIONS.map((section) => (
           <Box key={section.path}>
             <NavItem section={section} active={current?.path === section.path} />
-            {/* The scan page puts its steps here (ShellSlot "sidebar"). */}
-            {section.path === '/scan' && <Box ref={setSidebarSlot} onClick={() => setDrawerOpen(false)} sx={{ '&:empty': { display: 'none' }, pt: 0.5, pb: 1 }} />}
+            {/* The open page puts its list here (ShellSlot "sidebar"): scan steps, cubes. */}
+            {current?.path === section.path && <Box ref={setSidebarSlot} onClick={() => setDrawerOpen(false)} sx={{ '&:empty': { display: 'none' }, pt: 0.5, pb: 1 }} />}
           </Box>
         ))}
       </Stack>

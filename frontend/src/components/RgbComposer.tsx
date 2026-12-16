@@ -1,6 +1,6 @@
 import { Alert, Box, Button, Chip, LinearProgress, Slider, Stack, TextField, Typography } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api } from '../api/client'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { useSessionState } from '../hooks/useSessionState'
@@ -22,8 +22,15 @@ const CHANNELS = [
  * Scaling is decided by the backend (services/hsi/rgb.py): reflectance cubes
  * use a fixed scale (reflectance 1 = white), raw cubes a per-channel white
  * patch. "Яркость" multiplies before the sRGB curve.
+ *
+ * ``renderImage`` (milestone 5) lets the review screen draw the image itself,
+ * with its PTFE band and probe points over it; by default the composer shows
+ * the image with a PNG download.
  */
-export function RgbComposer({ info }: { info: HsiInfo }) {
+export function RgbComposer({ info, renderImage }: {
+  info: HsiInfo
+  renderImage?: (imageUrl: string | null, loading: boolean) => ReactNode
+}) {
   const [choice, setChoice] = useSessionState<Choice>('viewer', 'rgbChoice', 'natural')
   const [custom, setCustom] = useSessionState<[number, number, number]>('viewer', 'rgbCustomNm', [640, 550, 460])
   const [windowNm, setWindowNm] = useSessionState('viewer', 'rgbWindowNm', 10)
@@ -171,7 +178,7 @@ export function RgbComposer({ info }: { info: HsiInfo }) {
         </Stack>
       )}
 
-      <Typography variant="caption" color="text.secondary">
+      <Typography variant="caption" color="text.secondary" sx={{ display: renderImage ? 'none' : undefined }}>
         {choice === 'simplified'
           ? ''
           : reflectance
@@ -180,9 +187,9 @@ export function RgbComposer({ info }: { info: HsiInfo }) {
         {shownNm && choice !== 'simplified' ? ` R ${shownNm[0]} · G ${shownNm[1]} · B ${shownNm[2]} нм, окно ${windowNm} нм.` : ''}
       </Typography>
 
-      {loading && <LinearProgress />}
+      {loading && !renderImage && <LinearProgress />}
       {error && <Alert severity="error">{error}</Alert>}
-      {imageUrl && (
+      {renderImage ? renderImage(imageUrl, loading) : imageUrl && (
         <Stack spacing={1}>
           <Box sx={{ bgcolor: '#111', borderRadius: 2, p: 1, textAlign: 'center', opacity: loading ? 0.6 : 1 }}>
             <img src={imageUrl} alt={`Цветосинтез ${info.hsi_id}`} style={{ maxWidth: '100%', maxHeight: 560 }} />

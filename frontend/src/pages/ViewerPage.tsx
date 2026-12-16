@@ -1,157 +1,99 @@
-import {
-  Alert,
-  Box,
-  Button,
-  Card,
-  CardContent,
-  FormControl,
-  InputLabel,
-  MenuItem,
-  Select,
-  Slider,
-  Stack,
-  Tab,
-  Tabs,
-  Typography,
-} from '@mui/material'
+import { Alert, Box, Button, ButtonBase, LinearProgress, Typography } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { useSessionState, useSessionRef } from '../hooks/useSessionState'
+import { Link as RouterLink, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
-import { RgbComposer } from '../components/RgbComposer'
+import { CubeReview } from '../components/review/CubeReview'
+import { ReviewSections } from '../components/review/ReviewSections'
+import { ShellSlot } from '../components/shell/ShellSlots'
+import { useSessionState } from '../hooks/useSessionState'
+import { MONO_FONT } from '../theme'
 
+function shortDate(iso?: string | null): string {
+  if (!iso) return ''
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+}
+
+/**
+ * «Просмотр» (milestone 5): any built cube. Sidebar: cubes, newest first.
+ * Centre: the image, probe points and spectra (components/review/CubeReview).
+ * Right: how the cube was made, a check per part (services/hsi/review.py).
+ * Export is its own screen (pages/ExportPage).
+ */
 export function ViewerPage() {
-  const [params] = useSearchParams()
-  const hsiFromUrl = params.get('hsi')
-  const initializedCube = useSessionRef('viewer', 'initializedCube', '')
-  const lastUrl = useSessionRef<string | null>('viewer', 'lastUrl', null)
-  const [selectedId, setSelectedId] = useSessionState('viewer', 'selectedId', '')
-  const [viewTab, setViewTab] = useSessionState('viewer', 'viewTab', 0)
-  const [bandIndex, setBandIndex] = useSessionState('viewer', 'bandIndex', 0)
+  const [params, setParams] = useSearchParams()
+  const [remembered, setRemembered] = useSessionState('viewer', 'selectedId', '')
+  const files = useQuery({ queryKey: ['hsi-files'], queryFn: api.listHsiFiles })
+  const cubes = useMemo(
+    () => (files.data?.files ?? [])
+      .filter((file) => file.hsi_id)
+      .sort((a, b) => (b.modified_at ?? '').localeCompare(a.modified_at ?? '')),
+    [files.data],
+  )
+  const fromUrl = params.get('hsi')
+  const activeId = fromUrl || (cubes.some((cube) => cube.hsi_id === remembered) ? remembered : cubes[0]?.hsi_id) || ''
+  const active = cubes.find((cube) => cube.hsi_id === activeId)
+  useEffect(() => {
+    if (activeId && activeId !== remembered) setRemembered(activeId)
+  }, [activeId, remembered, setRemembered])
 
-  const { data: files } = useQuery({
-    queryKey: ['hsi-files'],
-    queryFn: api.listHsiFiles,
-  })
-
-  const fileList = useMemo(() => files?.files ?? [], [files?.files])
-
-  const activeId = useMemo(() => {
-    if (selectedId) return selectedId
-    if (hsiFromUrl) return hsiFromUrl
-    return fileList[0]?.hsi_id ?? ''
-  }, [selectedId, hsiFromUrl, fileList])
-
-  const activeFile = fileList.find((f) => f.hsi_id === activeId)
-
-  const { data: hsiInfo, error: infoError } = useQuery({
-    queryKey: ['hsi-info', activeId],
-    queryFn: () => api.getHsiInfo(activeId),
+  const review = useQuery({
+    // A rebuild under the same name changes the file time.
+    queryKey: ['hsi-review', activeId, active?.modified_at],
+    queryFn: () => api.getHsiReview(activeId),
     enabled: !!activeId,
   })
 
-  useEffect(() => {
-    if (hsiFromUrl && lastUrl.current !== hsiFromUrl) {
-      lastUrl.current = hsiFromUrl
-      setSelectedId(hsiFromUrl)
-    }
-  }, [hsiFromUrl, lastUrl, setSelectedId])
-
-  useEffect(() => {
-    if (!hsiInfo) return
-    const signature = `${hsiInfo.hsi_id}:${hsiInfo.hsi_path}:${hsiInfo.bands}`
-    if (initializedCube.current === signature) return
-    initializedCube.current = signature
-    setBandIndex(Math.floor(hsiInfo.bands / 2))
-  }, [hsiInfo, initializedCube, setBandIndex])
-
-  const bandImageUrl =
-    activeId && hsiInfo ? `${api.hsiBandUrl(activeId, bandIndex)}?t=${bandIndex}&source=${encodeURIComponent(hsiInfo.hsi_path)}` : ''
-
-  const wavelengthLabel =
-    hsiInfo && hsiInfo.wavelengths_nm[bandIndex] != null
-      ? `${hsiInfo.wavelengths_nm[bandIndex].toFixed(1)} nm`
-      : `канал ${bandIndex}`
-
   return (
-    <Stack spacing={3}>
-      <Typography variant="h5">Просмотр HSI</Typography>
+    <>
+      <ShellSlot slot="sidebar">
+        <Box component="nav" aria-label="Кубы" sx={{ display: 'flex', flexDirection: 'column', gap: 0.25, pl: 1.75 }}>
+          {cubes.map((cube) => {
+            const on = cube.hsi_id === activeId
+            return (
+              <ButtonBase key={cube.path} onClick={() => setParams({ hsi: cube.hsi_id ?? '' })} aria-current={on ? 'true' : undefined}
+                sx={{ justifyContent: 'flex-start', gap: 1, minHeight: 30, px: 1, borderRadius: 1, textAlign: 'left',
+                  bgcolor: on ? 'action.selected' : 'transparent', '&:hover': { bgcolor: 'action.hover' } }}>
+                <Typography noWrap sx={{ flex: 1, minWidth: 0, fontSize: 13, color: on ? 'text.primary' : 'text.secondary', fontWeight: on ? 500 : 400 }}>
+                  {cube.hsi_id}
+                </Typography>
+                <Typography sx={{ flex: 'none', fontFamily: MONO_FONT, fontSize: 11, color: 'text.secondary' }}>{shortDate(cube.modified_at)}</Typography>
+              </ButtonBase>
+            )
+          })}
+        </Box>
+      </ShellSlot>
+      <ShellSlot slot="header">
+        {activeId && <Typography sx={{ color: 'text.secondary' }}>/</Typography>}
+        <Typography noWrap sx={{ fontSize: 14, fontWeight: 600, minWidth: 0 }}>{activeId}</Typography>
+        <Box sx={{ flex: 1 }} />
+        {activeId && (
+          <Button size="small" variant="contained" component={RouterLink} to={`/viewer/export?hsi=${encodeURIComponent(activeId)}`}>
+            Выгрузка
+          </Button>
+        )}
+      </ShellSlot>
 
-      <Card>
-        <CardContent>
-          <FormControl fullWidth sx={{ mb: 2 }}>
-            <InputLabel>HSI куб</InputLabel>
-            <Select value={activeId} label="HSI куб" onChange={(e) => setSelectedId(e.target.value)}>
-              {fileList.map((f) => (
-                <MenuItem key={f.hsi_id ?? f.path} value={f.hsi_id ?? ''}>
-                  {f.name}
-                  {f.format === 'envi' ? ' [ENVI]' : ''}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-
-          {!activeId && (
-            <Typography color="text.secondary">
-              Нет собранных HSI. Выполните сборку на вкладке «Сборка HSI».
-            </Typography>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', minHeight: '100%' }}>
+        <Box sx={{ flex: '999 1 560px', minWidth: 0, p: { xs: 2, md: 3 } }}>
+          {files.isSuccess && !cubes.length && (
+            <Alert severity="info">Собранных кубов нет. Соберите скан на шаге «Сборка и отражение».</Alert>
           )}
-
-          {infoError && <Alert severity="error">Не удалось загрузить куб</Alert>}
-
-          {hsiInfo && (
-            <Typography color="text.secondary" sx={{ mb: 2 }}>
-              {hsiInfo.width}×{hsiInfo.height}, {hsiInfo.bands} каналов
-              {hsiInfo.wavelengths_nm.length > 0 &&
-                `, λ ${hsiInfo.wavelengths_nm[0].toFixed(0)}–${hsiInfo.wavelengths_nm.at(-1)?.toFixed(0)} nm`}
-              {hsiInfo.reflectance_scale_factor ? ', отражение' : ''}
-            </Typography>
-          )}
-
-          {activeFile && (
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 2 }}>
-              <Button size="small" variant="outlined" href={api.downloadUrl(activeFile.path)} target="_blank" rel="noreferrer">
-                Скачать данные
-              </Button>
-              {activeFile.hdr_path && (
-                <Button size="small" variant="outlined" href={api.downloadUrl(activeFile.hdr_path)} target="_blank" rel="noreferrer">
-                  Скачать .hdr
-                </Button>
-              )}
-            </Stack>
-          )}
-
-          {hsiInfo && hsiInfo.bands > 0 && (
-            <>
-              <Tabs value={viewTab} onChange={(_, v) => setViewTab(v)} sx={{ mb: 2 }}>
-                <Tab label="По каналам" />
-                <Tab label="Цветосинтез" />
-              </Tabs>
-
-              {viewTab === 0 && (
-                <Stack spacing={2}>
-                  <Typography>
-                    Канал {bandIndex + 1} / {hsiInfo.bands} ({wavelengthLabel})
-                  </Typography>
-                  <Slider
-                    min={0}
-                    max={Math.max(0, hsiInfo.bands - 1)}
-                    value={bandIndex}
-                    onChange={(_, v) => setBandIndex(v as number)}
-                    valueLabelDisplay="auto"
-                  />
-                  <Box sx={{ bgcolor: '#111', borderRadius: 2, p: 1, textAlign: 'center' }}>
-                    <img src={bandImageUrl} alt={`band ${bandIndex}`} style={{ maxWidth: '100%', maxHeight: 480 }} />
-                  </Box>
-                </Stack>
-              )}
-
-              {viewTab === 1 && <RgbComposer key={hsiInfo.hsi_id} info={hsiInfo} />}
-            </>
-          )}
-        </CardContent>
-      </Card>
-    </Stack>
+          {files.error && <Alert severity="error">{files.error.message}</Alert>}
+          {review.isPending && activeId && <LinearProgress />}
+          {review.error && <Alert severity="error">Куб {activeId}: {review.error.message}</Alert>}
+          {review.data && <CubeReview review={review.data} />}
+        </Box>
+        {review.data && (
+          <Box component="aside" aria-label="Как получен куб" sx={{ flex: '1 1 280px', maxWidth: { xs: '100%', lg: 340 },
+            borderLeft: { lg: 1 }, borderTop: { xs: 1, lg: 0 }, borderColor: 'divider', px: 2.5, py: 1.5,
+            bgcolor: (theme) => (theme.palette.mode === 'dark' ? '#0e0f11' : '#f7f8fa') }}>
+            <Typography variant="subtitle2" sx={{ pt: 1 }}>Как получен куб</Typography>
+            <ReviewSections sections={review.data.sections} />
+          </Box>
+        )}
+      </Box>
+    </>
   )
 }
