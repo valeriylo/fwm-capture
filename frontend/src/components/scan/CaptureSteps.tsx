@@ -92,7 +92,11 @@ export function DarkStep({ flow }: { flow: ScanWorkflow }) {
           {darkRunning && <LinearProgress />}
         </Stack>
       </Panel>
-      {dark?.state === 'failed' && <Alert severity="error">Тёмный кадр: {dark.error}</Alert>}
+      {dark?.state === 'failed' && (
+        <Alert severity="error">
+          Тёмный кадр: {dark.error}.{flow.validDark ? ` Прежний тёмный кадр (${flow.validDark.frame_count} кадров) остаётся в силе.` : ''}
+        </Alert>
+      )}
       {dark?.state === 'completed' && darkFits && (
         <Alert severity="success">Тёмный кадр сессии записан: {dark.frame_count} кадров. Снимите крышку: он вычитается из сканов автоматически.</Alert>
       )}

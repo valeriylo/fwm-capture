@@ -1,4 +1,16 @@
-import type { CaptureFingerprint, RecordingConfig } from '../types/api'
+import type { CaptureFingerprint, RecordingConfig, SessionDark } from '../types/api'
+
+/**
+ * The session's valid dark (services/acquisition/sessions.py: usable_dark):
+ * the current one when completed, else the one a retake (recording or
+ * failed) would have replaced.
+ */
+export function usableDark(dark: SessionDark | null | undefined): SessionDark | null {
+  if (!dark) return null
+  if (dark.state === 'completed' && dark.file_path) return dark
+  const previous = dark.previous
+  return previous && previous.state === 'completed' && previous.file_path ? previous : null
+}
 
 /**
  * Whether a session dark can be subtracted from a scan taken with `settings`.

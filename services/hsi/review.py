@@ -189,6 +189,26 @@ def _cube_section(info: HsiInfo, path: Path, processing: dict, job: dict | None)
     return ReviewSection(id="cube", title="Куб", facts=facts)
 
 
+def lost_frames(diagnostics: dict, acquisition: dict) -> int | None:
+    """Frames lost during the recording, each counted once; None when nothing was measured.
+
+    ``dropped_frames`` (tis_camera/recording_diagnostics.py) already is
+    frame-number gaps plus frames the writer could not keep, so it is used as
+    is. Without it, the parts that were measured are added up.
+    """
+
+    total = diagnostics.get("dropped_frames")
+    if total is not None:
+        return int(total)
+    gaps = diagnostics.get("frame_number_gaps")
+    if gaps is None:
+        gaps = acquisition.get("frame_number_gaps")
+    io = diagnostics.get("io_dropped_frames")
+    if gaps is None and io is None:
+        return None
+    return int(gaps or 0) + int(io or 0)
+
+
 def _scan_section(capture: dict, acquisition: dict) -> ReviewSection:
     facts = []
     started = _parse_time(acquisition.get("camera_start_timestamp"))
@@ -215,7 +235,7 @@ def _scan_section(capture: dict, acquisition: dict) -> ReviewSection:
         return ReviewSection(id="scan", title="Съёмка", state="unknown", value="нет данных о проходе",
                              detail="Запись сделана без слайдера или до записи телеметрии.", facts=facts)
     diagnostics = capture.get("diagnostics") or {}
-    dropped = int(diagnostics.get("dropped_frames") or 0) + int(diagnostics.get("frame_number_gaps") or 0)
+    dropped = lost_frames(diagnostics, acquisition)
     flags = [flag for flag in acquisition.get("qc_flags") or []]
     cv = acquisition.get("velocity_cv")
     state: ReviewState = "ok"
@@ -230,7 +250,14 @@ def _scan_section(capture: dict, acquisition: dict) -> ReviewSection:
     parts = []
     if cv is not None:
         parts.append(f"скорость ±{_number(cv * 100, 1)} %")
-    parts.append(f"пропущено кадров: {dropped}" if dropped else "без пропусков кадров")
+    if dropped:
+        parts.append(f"пропущено кадров: {dropped}")
+    elif "FRAMES_DROPPED" in flags:
+        parts.append("пропущены кадры")
+    elif dropped == 0:
+        parts.append("без пропусков кадров")
+    if not parts:
+        parts.append("пропуски кадров не измерялись")
     detail = ", ".join(QC_FLAG_LABELS.get(flag, flag) for flag in flags) or None
     return ReviewSection(id="scan", title="Съёмка", state=state, value=" · ".join(parts), detail=detail, facts=facts)
 

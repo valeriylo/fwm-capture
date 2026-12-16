@@ -17,7 +17,30 @@ class HsiNotFoundError(FileNotFoundError):
     pass
 
 
-_cache: dict[str, tuple[float, object]] = {}
+_cache: dict[str, tuple[str, object]] = {}
+
+
+def _companions(path: Path) -> list[Path]:
+    """Files whose change alters what the cube reads as (header, legacy metadata)."""
+
+    return [path.with_suffix(".hdr"), path.with_name(f"{path.stem}_metadata.json")]
+
+
+def cube_revision(path: Path) -> str:
+    """Changes whenever the cube's data or one of its companion files is rewritten.
+
+    A rebuild under the same name keeps the path; the review, images, point
+    spectra and the client's caches are tied to this value instead.
+    """
+
+    parts = []
+    for item in [path, *_companions(path)]:
+        try:
+            stat = item.stat()
+        except OSError:
+            continue
+        parts.append(f"{stat.st_mtime_ns:x}.{stat.st_size:x}")
+    return "-".join(parts)
 
 
 def resolve_hsi_path(hsi_id: str, hsi_dir: Path | None = None) -> Path:
@@ -35,10 +58,10 @@ def resolve_hsi_path(hsi_id: str, hsi_dir: Path | None = None) -> Path:
 
 
 def load_hsi_cube(path: Path):
-    mtime = path.stat().st_mtime
+    revision = cube_revision(path)
     key = str(path.resolve())
     cached = _cache.get(key)
-    if cached and cached[0] == mtime:
+    if cached and cached[0] == revision:
         return cached[1]
 
     if path.suffix.lower() == ".dat":
@@ -59,7 +82,7 @@ def load_hsi_cube(path: Path):
         elif meta_sidecar.is_file():
             hsi = load_cube(path, path_to_metadata=meta_sidecar)
 
-    _cache[key] = (mtime, hsi)
+    _cache[key] = (revision, hsi)
     return hsi
 
 
@@ -93,6 +116,7 @@ def hsi_to_info(hsi_id: str, path: Path, hsi) -> HsiInfo:
         hsi_id=hsi_id,
         hsi_path=str(path),
         hdr_path=str(hdr_path) if hdr_path and hdr_path.is_file() else None,
+        revision=cube_revision(path),
         output_format="envi" if path.suffix.lower() == ".dat" else "tiff",
         bands=int(hsi.data.shape[2]) if hsi.data is not None else 0,
         width=int(hsi.data.shape[1]) if hsi.data is not None else 0,

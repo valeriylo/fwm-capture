@@ -87,7 +87,8 @@ export function RgbComposer({ info, renderImage }: {
         if (!controller.signal.aborted) setLoading(false)
       })
     return () => controller.abort()
-  }, [debouncedRequest, info.hsi_id, info.hsi_path])
+    // A rebuild under the same name changes the revision: the image is fetched again.
+  }, [debouncedRequest, info.hsi_id, info.hsi_path, info.revision])
 
   const options = [
     ...presets.map((item) => ({ id: item.id, label: item.label })),

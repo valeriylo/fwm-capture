@@ -293,6 +293,11 @@ class CaptureService:
                 await self._run(self._preview.stop)
             return await self._run(self._recording.start, config)
 
+    async def check_output_name(self, name: str | None) -> None:
+        """Raise ValueError if a recording with this name exists (before anything moves)."""
+
+        await asyncio.to_thread(self._recording.ensure_output_name_available, name)
+
     async def suggest_recording_name(self) -> str:
         return await asyncio.to_thread(self._recording.suggest_output_name)
 

@@ -300,6 +300,8 @@ export interface SessionDark {
   frame_count: number
   created_at: string
   error?: string | null
+  /** The last completed dark, kept while a retake records and after it fails. */
+  previous?: SessionDark | null
 }
 
 export interface SessionScan {
@@ -309,6 +311,8 @@ export interface SessionScan {
   file_path?: string | null
   /** The session dark has this scan's settings and is subtracted automatically. */
   dark_matches: boolean
+  /** The dark this scan was matched with; a later retake does not change it. */
+  dark_path?: string | null
   quicklook_job_id?: string | null
   build_job_id?: string | null
 }
@@ -487,6 +491,8 @@ export interface HsiInfo {
   hsi_id: string
   hsi_path: string
   hdr_path?: string | null
+  /** Changes when the cube or its header is rewritten under the same name. */
+  revision?: string | null
   output_format?: string
   bands: number
   width: number
@@ -542,6 +548,8 @@ export interface HsiSpectrum {
   mean: number[]
   std: number[]
   unit: 'reflectance' | 'counts'
+  /** Cube revision the values were read from (HsiInfo.revision). */
+  revision?: string | null
 }
 
 export type ExportPartId = 'cube' | 'raw' | 'dark' | 'images' | 'report'

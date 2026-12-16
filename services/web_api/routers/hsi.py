@@ -4,6 +4,7 @@ import asyncio
 import dataclasses
 import json
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, Response, StreamingResponse
@@ -355,7 +356,7 @@ def hsi_spectrum(
     return HsiSpectrum(
         x=x, y=y, radius=radius, pixels=pixels, wavelengths_nm=info.wavelengths_nm,
         mean=[float(value) for value in mean], std=[float(value) for value in std],
-        unit="reflectance" if info.reflectance_scale_factor else "counts",
+        unit="reflectance" if info.reflectance_scale_factor else "counts", revision=info.revision,
     )
 
 
@@ -404,6 +405,19 @@ def hsi_export_zip(
         load_cube=lambda: cube, render_rgb=render_rgb, report=report, temp_root=temp_root,
     )
     return StreamingResponse(body, media_type="application/zip", headers={
-        "Content-Disposition": f'attachment; filename="{hsi_id}.zip"',
+        "Content-Disposition": attachment_disposition(f"{hsi_id}.zip"),
         "Cache-Control": "no-store",
     })
+
+
+def attachment_disposition(filename: str) -> str:
+    """Content-Disposition for any file name (RFC 6266).
+
+    Headers are Latin-1: a Cyrillic cube name gets an ASCII fallback plus the
+    UTF-8 ``filename*`` that browsers and WebView2/WKWebView use.
+    """
+
+    fallback = "".join(char if 32 <= ord(char) < 127 and char not in '"\\' else "_" for char in filename)
+    if fallback == filename:
+        return f'attachment; filename="{filename}"'
+    return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(filename, safe='')}"

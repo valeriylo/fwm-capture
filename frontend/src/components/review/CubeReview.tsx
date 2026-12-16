@@ -22,37 +22,51 @@ export function CubeReview({ review }: { review: HsiReview }) {
   const info = review.hsi
   const [mode, setMode] = useSessionState<'colour' | 'band'>('review', 'mode', 'colour')
   const [bandIndex, setBandIndex] = useSessionState('review', `band:${info.hsi_id}`, Math.floor(info.bands / 2))
-  const [points, setPoints] = useSessionState<ProbePoint[]>('review', `points:${info.hsi_id}`, [])
+  // Points belong to one build of the cube: a rebuild under the same name
+  // (new revision) starts with none, so no old value is plotted under new units.
+  const revision = info.revision ?? ''
+  const [points, setPoints] = useSessionState<ProbePoint[]>('review', `points:${info.hsi_id}:${revision}`, [])
   const reflectance = !!info.reflectance_scale_factor
+  const unit = reflectance ? 'reflectance' : 'counts'
 
+  // Each point keeps its number and colour until removed; when all are in
+  // use, a click on the image adds nothing (the operator removes one first).
   const addPoint = (x: number, y: number) => setPoints((previous) => {
-    const kept = previous.slice(-(POINT_COLORS.length - 1))
-    const color = POINT_COLORS.find((candidate) => !kept.some((point) => point.color === candidate)) ?? POINT_COLORS[0]
-    const id = Math.max(0, ...previous.map((point) => point.id)) + 1
-    return [...kept, { id, x, y, color }]
+    if (previous.some((point) => point.x === x && point.y === y)) return previous
+    const id = Array.from({ length: POINT_COLORS.length }, (_, index) => index + 1)
+      .find((candidate) => !previous.some((point) => point.id === candidate))
+    if (id == null) return previous
+    return [...previous, { id, x, y, color: POINT_COLORS[id - 1] }]
   })
 
   const spectra = useQueries({
     queries: points.map((point) => ({
-      queryKey: ['hsi-spectrum', info.hsi_id, info.hsi_path, point.x, point.y, PROBE_RADIUS],
+      queryKey: ['hsi-spectrum', info.hsi_id, revision, point.x, point.y, PROBE_RADIUS],
       queryFn: () => api.getHsiSpectrum(info.hsi_id, point.x, point.y, PROBE_RADIUS),
       staleTime: Number.POSITIVE_INFINITY,
     })),
   })
+  // A response read from another build (or in other units) is never plotted.
+  const current = (index: number) => {
+    const data = spectra[index]?.data
+    if (!data || data.unit !== unit || (data.revision && revision && data.revision !== revision)) return undefined
+    return data.mean.length === info.wavelengths_nm.length ? data : undefined
+  }
   const series: SpectrumSeries[] = []
   if (review.ptfe_spectrum) {
     series.push({ id: 'ptfe', label: 'PTFE', color: theme.palette.text.secondary, values: review.ptfe_spectrum, dashed: true })
   }
   points.forEach((point, index) => {
-    const data = spectra[index]?.data
-    if (data) series.push({ id: String(point.id), label: `${index + 1}`, color: point.color, values: data.mean })
+    const data = current(index)
+    if (data) series.push({ id: String(point.id), label: String(point.id), color: point.color, values: data.mean })
   })
 
   const image = (src: string | null, loading: boolean) => (
     <CubeImage src={src} alt={`${info.hsi_id}: ${mode === 'colour' ? 'цвет' : `канал ${bandIndex + 1}`}`}
       lines={info.height} samples={info.width} ptfeLines={review.ptfe_lines} points={points} onPick={addPoint} dimmed={loading} />
   )
-  const bandSrc = `${api.hsiBandUrl(info.hsi_id, bandIndex)}?source=${encodeURIComponent(info.hsi_path)}`
+  const shownBand = Math.min(Math.max(0, bandIndex), Math.max(0, info.bands - 1))
+  const bandSrc = `${api.hsiBandUrl(info.hsi_id, shownBand)}?source=${encodeURIComponent(info.hsi_path)}&rev=${encodeURIComponent(revision)}`
 
   return (
     <Stack spacing={2}>
@@ -68,10 +82,10 @@ export function CubeReview({ review }: { review: HsiReview }) {
           ) : (
             <Stack spacing={1.5}>
               <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
-                <Slider min={0} max={Math.max(0, info.bands - 1)} value={Math.min(bandIndex, info.bands - 1)}
+                <Slider min={0} max={Math.max(0, info.bands - 1)} value={shownBand}
                   onChange={(_event, value) => setBandIndex(value as number)} aria-label="Канал" />
                 <Typography sx={{ minWidth: 140, textAlign: 'right', fontSize: 13 }}>
-                  {info.wavelengths_nm[bandIndex] != null ? `${info.wavelengths_nm[bandIndex].toFixed(1)} нм` : ''} · {bandIndex + 1}/{info.bands}
+                  {info.wavelengths_nm[shownBand] != null ? `${info.wavelengths_nm[shownBand].toFixed(1)} нм` : ''} · {shownBand + 1}/{info.bands}
                 </Typography>
               </Stack>
               <Typography variant="caption" color="text.secondary">Яркость растянута между 1-м и 99-м процентилем канала.</Typography>
@@ -95,7 +109,7 @@ export function CubeReview({ review }: { review: HsiReview }) {
               {points.map((point, index) => (
                 <Chip key={point.id} size="small" variant="outlined"
                   icon={<Box component="span" sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: point.color, ml: '8px !important' }} />}
-                  label={`${index + 1} · ${point.x}, ${point.y}${spectra[index]?.isError ? ' · ошибка' : ''}`}
+                  label={`${point.id} · ${point.x}, ${point.y}${spectra[index]?.isError ? ' · ошибка' : ''}`}
                   onDelete={() => setPoints((previous) => previous.filter((item) => item.id !== point.id))} />
               ))}
               <Button size="small" onClick={() => setPoints([])}>Очистить</Button>

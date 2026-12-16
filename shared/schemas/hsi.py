@@ -195,6 +195,9 @@ class HsiInfo(BaseModel):
     hsi_id: str
     hsi_path: str
     hdr_path: str | None = None
+    revision: str | None = Field(
+        None, description="Changes when the cube or its header is rewritten (same name, new build)"
+    )
     output_format: str = "tiff"
     bands: int
     width: int
@@ -261,6 +264,7 @@ class HsiSpectrum(BaseModel):
     mean: list[float]
     std: list[float]
     unit: Literal["reflectance", "counts"]
+    revision: str | None = Field(None, description="Cube revision the values were read from (HsiInfo.revision)")
 
 
 ExportPartId = Literal["cube", "raw", "dark", "images", "report"]

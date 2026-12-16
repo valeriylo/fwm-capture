@@ -289,3 +289,80 @@ def test_api_review_spectrum_and_export(built):
     assert report["build_job"]["job_id"] == "build_test"
     assert report["cube_metadata"]["processing"]["white"]["runs"] == [[0, 33]]
     assert {name.split("/")[1] for name in archive.namelist()} == {"README.txt", "report.json", "images"}
+
+
+# --- M5 review fixes --------------------------------------------------------
+
+
+def _api(built):
+    from services.web_api.routers import hsi
+
+    jobs = built.root / "jobs"
+    jobs.mkdir(exist_ok=True)
+    app = FastAPI()
+    app.state.hsi_service = HsiBuildService(hsi_dir=Path(built.info.hsi_path).parent, jobs_dir=jobs)
+    app.include_router(hsi.router, prefix="/api/v1/hsi")
+    return TestClient(app)
+
+
+def test_revision_follows_a_rewritten_header_and_tags_point_spectra(built):
+    from services.hsi.viewer import cube_revision
+
+    path = Path(built.info.hsi_path)
+    header = path.with_suffix(".hdr")
+    client = _api(built)
+    before = client.get("/api/v1/hsi/scan/review").json()["hsi"]["revision"]
+    spectrum = client.get("/api/v1/hsi/scan/spectrum", params={"x": 25, "y": 60, "radius": 0}).json()
+    assert before and spectrum["revision"] == before == cube_revision(path)
+
+    # Same name, new header (e.g. a rebuild that only rewrote metadata): new revision, and the
+    # server's cube cache does not serve the old wavelengths.
+    text = header.read_text(encoding="utf-8")
+    header.write_text(text + "\n; rebuilt\n", encoding="utf-8")
+    stamp = header.stat().st_mtime + 5
+    os.utime(header, (stamp, stamp))
+    after = client.get("/api/v1/hsi/scan/review").json()["hsi"]["revision"]
+    assert after != before
+    assert client.get("/api/v1/hsi/scan/spectrum", params={"x": 25, "y": 60}).json()["revision"] == after
+
+
+def test_lost_frames_are_counted_once():
+    from services.hsi.review import lost_frames
+
+    # dropped_frames already is gaps + frames the writer lost (tis_camera/recording_diagnostics.py).
+    assert lost_frames({"dropped_frames": 3, "frame_number_gaps": 2, "io_dropped_frames": 1}, {}) == 3
+    assert lost_frames({"frame_number_gaps": 2, "io_dropped_frames": 1}, {}) == 3
+    assert lost_frames({}, {"frame_number_gaps": 2}) == 2
+    assert lost_frames({"dropped_frames": 0}, {}) == 0
+    assert lost_frames({}, {}) is None
+
+
+def test_scan_check_never_says_no_gaps_next_to_a_dropped_frames_flag(built):
+    from services.hsi.review import _scan_section
+
+    acquisition = {"motion_lines": 100, "velocity_cv": 0.02, "stage_mode": "automated", "qc_flags": ["FRAMES_DROPPED"]}
+    section = _scan_section({}, acquisition)
+    assert section.state == "bad"
+    assert "без пропусков" not in section.value and "пропущены кадры" in section.value
+
+    counted = _scan_section({"diagnostics": {"dropped_frames": 3, "frame_number_gaps": 2}}, {**acquisition, "qc_flags": []})
+    assert "пропущено кадров: 3" in counted.value
+    unmeasured = _scan_section({}, {**acquisition, "qc_flags": [], "velocity_cv": None})
+    assert unmeasured.state == "ok" and unmeasured.value == "пропуски кадров не измерялись"
+
+
+def test_export_of_a_cube_with_a_cyrillic_name(built):
+    from services.web_api.routers.hsi import attachment_disposition
+
+    header = attachment_disposition("сцена 1.zip")
+    header.encode("latin-1")  # what Starlette does with header values
+    assert header == "attachment; filename=\"_____ 1.zip\"; filename*=UTF-8''%D1%81%D1%86%D0%B5%D0%BD%D0%B0%201.zip"
+    assert attachment_disposition('a"b.zip') == "attachment; filename=\"a_b.zip\"; filename*=UTF-8''a%22b.zip"
+
+    folder = Path(built.info.hsi_path).parent
+    for suffix in (".dat", ".hdr"):
+        (folder / f"сцена{suffix}").write_bytes((folder / f"scan{suffix}").read_bytes())
+    response = _api(built).get("/api/v1/hsi/сцена/export.zip", params={"parts": ["report"]})
+    assert response.status_code == 200
+    assert "filename*=UTF-8''%D1%81%D1%86%D0%B5%D0%BD%D0%B0.zip" in response.headers["content-disposition"]
+    assert zipfile.ZipFile(io.BytesIO(response.content)).namelist() == ["сцена/README.txt", "сцена/report.json"]

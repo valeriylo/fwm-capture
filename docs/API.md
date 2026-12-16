@@ -186,7 +186,8 @@ Min/max вычисляются до преобразования в JPEG, пос
             "binning": {"horizontal": 2, "vertical": 2}, "roi": {"x": 0, "y": 780, "width": 2048, "height": 272}},
             "file_path": ".../dark_190ms_6.9dB_2x2_153507.avi", "frame_count": 40 },
   "scans": [ { "scan_id": "scan_…", "state": "completed", "file_path": ".../scan_001.avi",
-               "dark_matches": true, "quicklook_job_id": "build_…", "build_job_id": "build_…" } ]
+               "dark_matches": true, "dark_path": ".../dark_190ms_6.9dB_2x2_153507.avi",
+               "quicklook_job_id": "build_…", "build_job_id": "build_…" } ]
 }
 ```
 
@@ -207,6 +208,15 @@ Min/max вычисляются до преобразования в JPEG, пос
 Тёмный кадр вычитается автоматически из каждого скана сессии с теми же
 настройками (`dark_matches`): экспозиция ±1 %, усиление ±0.05 дБ, тот же
 формат, биннинг и ROI; fps не важен.
+
+Пересъёмка не стирает прежний тёмный кадр: пока новый пишется и если запись
+не удалась, прежний лежит в `dark.previous` и остаётся в силе для сессии.
+`previous` очищается, когда новый тёмный кадр записан. Скан запоминает
+тёмный кадр, с которым совпал (`scans[].dark_path`), и собирается с ним же
+после любой пересъёмки.
+
+`POST /acquisition/sessions/{session_id}/scans` проверяет имя записи до
+движения слайдера: занятое имя — 409, каретка не трогается.
 
 ### POST `/acquisition/sessions/{session_id}/scans/{scan_id}/quicklook`
 
@@ -706,12 +716,15 @@ Body: `measurement_ids`, `minimum_nm`, `maximum_nm`, `channels`, `direction`
   "wavelengths_nm": [402.6, 407.4, "..."],
   "mean": [0.31, 0.29, "..."],
   "std": [0.02, 0.01, "..."],
-  "unit": "reflectance"
+  "unit": "reflectance",
+  "revision": "18c1f2a3b4c5d6e7.164e0000-18c1f2a3b4c5d6e8.1a3"
 }
 ```
 
 `unit`: `reflectance` (уже поделено на `reflectance scale factor`) или
-`counts` у куба без отражения.
+`counts` у куба без отражения. `revision` — та же, что `hsi.revision` в
+`/review`: меняется при перезаписи данных или `.hdr` под тем же именем.
+Клиент не показывает спектр, прочитанный из другой ревизии.
 
 ### GET `/hsi/{hsi_id}/review`
 
@@ -732,6 +745,9 @@ Body: `measurement_ids`, `minimum_nm`, `maximum_nm`, `channels`, `direction`
   "session_id": "session_…", "scan_id": "scan_…", "build_job_id": "build_…"
 }
 ```
+
+`hsi.revision` меняется, когда куб или его `.hdr` перезаписаны (пересборка
+под тем же именем); по ней клиент сбрасывает точки и кэш спектров.
 
 `id` блоков по порядку: `cube`, `scan`, `sensor`, `dark`, `white`,
 `spectral`. `state`: `ok`, `warn`, `bad`, `unknown` (проверить нечем); у
@@ -801,6 +817,8 @@ PNG и JSON). Размер куба в другом формате — оцен�
 (по умолчанию — формат сборки).
 
 Ответ `application/zip`, `Content-Disposition: attachment; filename="<id>.zip"`.
+Имя не в ASCII (например, кириллица) передаётся как `filename*=UTF-8''…`
+с ASCII-заменой в `filename`.
 Неизвестная часть — 400; `raw` или `dark`, которых нет, — 409. Состав
 архива — в `docs/SCANNER_PIPELINE_RU.md`, раздел «Выгрузка».
 

@@ -27,6 +27,7 @@ from shared.schemas.acquisition import (
     ScanPlan,
     ScanProgress,
     ScanState,
+    SessionDark,
     utc_now_iso,
 )
 from shared.schemas.recording import RecordingConfig, RecordingStatus
@@ -90,11 +91,31 @@ def _mark_interrupted(session: AcquisitionSession) -> AcquisitionSession:
     return session.model_copy(update={"dark": dark, "scans": scans})
 
 
+def usable_dark(session: AcquisitionSession) -> SessionDark | None:
+    """The session's valid dark: the current one when completed, else the one
+    a retake (still recording, or failed) would have replaced."""
+
+    dark = session.dark
+    if dark is None:
+        return None
+    if dark.state == "completed" and dark.file_path:
+        return dark
+    previous = dark.previous
+    if previous is not None and previous.state == "completed" and previous.file_path:
+        return previous
+    return None
+
+
 def dark_matches(session: AcquisitionSession, settings: CaptureFingerprint) -> bool:
     """True when the session has a finished dark taken with these settings."""
 
-    dark = session.dark
-    return bool(dark and dark.state == "completed" and dark.file_path and dark.settings.matches(settings))
+    dark = usable_dark(session)
+    return bool(dark and dark.settings.matches(settings))
+
+
+def matched_dark_path(session: AcquisitionSession, settings: CaptureFingerprint) -> str | None:
+    dark = usable_dark(session)
+    return dark.file_path if dark and dark.settings.matches(settings) else None
 
 
 def dark_recording_config(settings: RecordingConfig, frames: int, now: str | None = None) -> RecordingConfig:

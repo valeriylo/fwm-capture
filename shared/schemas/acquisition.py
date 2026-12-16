@@ -147,6 +147,11 @@ class SessionDark(BaseModel):
     frame_count: int = 0
     created_at: str = Field(default_factory=utc_now_iso)
     error: str | None = None
+    previous: SessionDark | None = Field(
+        None,
+        description="The last completed dark, kept while a retake records and after it fails; "
+        "dropped once the retake succeeds",
+    )
 
 
 class SessionDarkRequest(BaseModel):
@@ -184,6 +189,9 @@ class SessionScan(BaseModel):
     settings: CaptureFingerprint
     file_path: str | None = None
     dark_matches: bool = False
+    dark_path: str | None = Field(
+        None, description="The dark this scan was matched with; a later retake does not change it"
+    )
     quicklook_job_id: str | None = None
     build_job_id: str | None = None
 

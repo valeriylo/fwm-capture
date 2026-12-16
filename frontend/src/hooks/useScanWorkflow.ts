@@ -6,7 +6,7 @@ import { DEFAULT_CAPTURE_MODE, SCAN_BINNING_OPTIONS, SCAN_DEFAULT_PIXEL_FORMAT }
 import type { AcquisitionSession, AutoSetupPlan, BuildJobStatus, RecordingConfig, Roi, ScanState, ScanStatus } from '../types/api'
 import { deriveSteps } from '../utils/scanSteps'
 import type { StepInfo } from '../utils/scanSteps'
-import { darkMatchesSettings } from '../utils/sessionDark'
+import { darkMatchesSettings, usableDark } from '../utils/sessionDark'
 import { useLiveEvents } from './useLiveEvents'
 import { useSessionState } from './useSessionState'
 import type { RigHardware } from './useRigHardware'
@@ -27,7 +27,6 @@ export interface CaptureSettings {
   binningId: BinningId
   /** Sensor rows/columns kept; null = full frame. Defaults to the laser-calibrated 400–1000 nm strip. */
   roi: Roi | null
-  outputName: string
   /** Expected pass length without an auto-setup plan; null = until Stop. */
   maxDurationS: number | null
 }
@@ -42,7 +41,6 @@ const DEFAULT_SETTINGS: CaptureSettings = {
   mode: DEFAULT_CAPTURE_MODE,
   binningId: '2x2',
   roi: null,
-  outputName: 'scan_001',
   maxDurationS: 20,
 }
 
@@ -89,6 +87,7 @@ export function useScanWorkflow(hw: RigHardware) {
   const { connected: live } = useLiveEvents(true)
 
   // --- session ---------------------------------------------------------
+  // Settings, the open scan and the file name below are keyed by session id.
   const sessionKey = cameraConnected ? ['acquisition-session', 'resume', cameraStatus?.serial ?? ''] : ['acquisition-session', 'latest']
   const sessionQuery = useQuery({
     queryKey: sessionKey,
@@ -130,9 +129,25 @@ export function useScanWorkflow(hw: RigHardware) {
   const rangeMm = rangeUnits != null && stageProfile?.mm_per_unit ? rangeUnits * stageProfile.mm_per_unit : null
 
   // --- capture settings --------------------------------------------------
-  const [settings, setSettings] = useSessionState<CaptureSettings>('scan', 'settings', DEFAULT_SETTINGS)
-  const [source, setSource] = useSessionState<SettingsSource>('scan', 'settingsSource', 'default')
-  const [appliedPlan, setAppliedPlan] = useSessionState<string | null>('scan', 'appliedPlan', null)
+  // Kept per session: a new session starts from the defaults, never from the
+  // previous session's auto-setup, dark or hand edits.
+  const sid = record?.session_id ?? 'none'
+  const [settings, setSettings] = useSessionState<CaptureSettings>('scan', `settings:${sid}`, DEFAULT_SETTINGS)
+  const [source, setSource] = useSessionState<SettingsSource>('scan', `settingsSource:${sid}`, 'default')
+  const [appliedPlan, setAppliedPlan] = useSessionState<string | null>('scan', `appliedPlan:${sid}`, null)
+
+  // The file name is not a camera setting: changing it keeps the plan. Null =
+  // the next free name (GET recording/next-name), refreshed after every scan.
+  const [chosenName, setChosenName] = useSessionState<string | null>('scan', `outputName:${sid}`, null)
+  const suggestedName = useQuery({
+    queryKey: ['recording-next-name'],
+    queryFn: api.suggestRecordingName,
+    enabled: cameraConnected,
+    retry: false,
+  })
+  const outputName = chosenName?.trim() || suggestedName.data?.output_name || null
+  /** What the name field shows while it is edited (may be empty). */
+  const outputNameDraft = chosenName ?? suggestedName.data?.output_name ?? ''
 
   // With a laser calibration the default ROI is its 400–1000 nm strip.
   useEffect(() => {
@@ -153,9 +168,9 @@ export function useScanWorkflow(hw: RigHardware) {
   // A session with a dark but no auto-setup (dark recorded with settings set
   // by hand): after a reload, take the dark's settings, so the next scan still
   // matches it. Never over settings the user has chosen.
-  const sessionDark = record?.dark
+  const sessionDark = usableDark(record?.dark)
   useEffect(() => {
-    if (!record || plan || source !== 'default' || sessionDark?.state !== 'completed') return
+    if (!record || plan || source !== 'default' || !sessionDark) return
     const fingerprint = sessionDark.settings
     const binningOption = SCAN_BINNING_OPTIONS.find(
       (item) => item.horizontal === fingerprint.binning.horizontal && item.vertical === fingerprint.binning.vertical,
@@ -194,13 +209,13 @@ export function useScanWorkflow(hw: RigHardware) {
     binning,
     roi: settings.roi,
     max_duration_s: settings.maxDurationS,
-    output_name: settings.outputName,
+    output_name: outputName,
     calibration_profile: RIG_CALIBRATION_PROFILE,
     frame_orientation: 'h',
-  }), [settings, binning])
+  }), [settings, binning, outputName])
 
   // --- scan ------------------------------------------------------------
-  const [active, setActive] = useSessionState<ScanStatus | null>('scan', 'activeScan', null)
+  const [active, setActive] = useSessionState<ScanStatus | null>('scan', `activeScan:${sid}`, null)
   const { data: remoteScan } = useQuery({
     queryKey: ['scan', active?.scan_id],
     queryFn: () => api.getScan(active!.scan_id),
@@ -210,7 +225,10 @@ export function useScanWorkflow(hw: RigHardware) {
   useEffect(() => {
     if (!remoteScan) return
     setActive(remoteScan)
-    if (TERMINAL_SCAN_STATES.has(remoteScan.state)) queryClient.invalidateQueries({ queryKey: ['recordings'] })
+    if (TERMINAL_SCAN_STATES.has(remoteScan.state)) {
+      queryClient.invalidateQueries({ queryKey: ['recordings'] })
+      queryClient.invalidateQueries({ queryKey: ['recording-next-name'] })
+    }
   }, [remoteScan, queryClient, setActive])
   const scan = remoteScan ?? active
   const scanOpen = !!scan && !TERMINAL_SCAN_STATES.has(scan.state)
@@ -240,6 +258,9 @@ export function useScanWorkflow(hw: RigHardware) {
     onSuccess: (started) => {
       setError(null)
       setActive(started)
+      // The name is used: the next scan of the session gets the next free one.
+      setChosenName(null)
+      queryClient.invalidateQueries({ queryKey: ['recording-next-name'] })
     },
     onError: (err: Error) => setError(err.message),
   })
@@ -260,7 +281,9 @@ export function useScanWorkflow(hw: RigHardware) {
   // --- dark ------------------------------------------------------------
   const dark = record?.dark ?? null
   const darkRunning = dark?.state === 'recording'
-  const darkFits = dark?.state === 'completed' && darkMatchesSettings(dark.settings, cameraSettings)
+  // A failed retake keeps the previous dark: scans can still use it.
+  const validDark = usableDark(dark)
+  const darkFits = !!validDark && darkMatchesSettings(validDark.settings, cameraSettings)
   const recordDark = useMutation({
     mutationFn: () => api.startSessionDark(record!.session_id, { camera_settings: cameraSettings, frames: 35 }),
     onSuccess: (updated) => {
@@ -315,7 +338,11 @@ export function useScanWorkflow(hw: RigHardware) {
     autoSetupRunning,
     plan,
     settingsOverridden: !!plan && source === 'manual',
-    dark: dark ? { state: dark.state, frames: dark.frame_count ?? 0, fits: darkFits } : null,
+    dark: dark
+      ? darkRunning || !validDark
+        ? { state: dark.state, frames: dark.frame_count ?? 0, fits: darkFits }
+        : { state: 'completed', frames: validDark.frame_count ?? 0, fits: darkFits }
+      : null,
     scan: { running: scanOpen, fraction: scan?.progress?.fraction ?? null, completed: completedScans.length },
     build: {
       state: !buildJob ? 'none' : buildJob.status === 'completed' ? 'done' : buildJob.status === 'failed' ? 'failed' : 'running',
@@ -328,9 +355,9 @@ export function useScanWorkflow(hw: RigHardware) {
     session: record, sessionLoading: sessionQuery.isFetching, sessionError: sessionQuery.error as Error | null,
     refreshSession: sessionQuery.refetch, newSession, storeSession,
     laser, stageProfile, rangeUnits, rangeMm,
-    settings, source, editSettings, restorePlan, cameraSettings, plan,
+    settings, source, editSettings, restorePlan, cameraSettings, plan, outputName, outputNameDraft, setOutputName: setChosenName,
     scan, scanOpen, cameraBusy, startScan, stopScan, stageDecision, showScan, automated, pointsReady,
-    dark, darkRunning, darkFits, recordDark,
+    dark, validDark, darkRunning, darkFits, recordDark,
     completedScans, buildScan, buildJob, buildResult,
     autoSetupRunning, setAutoSetupRunning, busyElsewhere, cameraFree,
     checks: sessionChecks, confirm,

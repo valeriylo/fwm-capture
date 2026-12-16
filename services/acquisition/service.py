@@ -33,7 +33,14 @@ from shared.schemas.acquisition import (
 from .auto_setup import AutoSetupRunner
 from .orchestrator import ScanExecutionOutcome, ScanOrchestrator
 from .planning import build_scan_plan, convert_to_manual_plan
-from .sessions import SessionStore, dark_matches, dark_recording_config, scan_progress
+from .sessions import (
+    SessionStore,
+    dark_matches,
+    dark_recording_config,
+    matched_dark_path,
+    scan_progress,
+    usable_dark,
+)
 from .stage_profile import StageProfileStore
 
 _SETUP_TERMINAL = {
@@ -213,9 +220,16 @@ class AcquisitionService:
             settings = session.plan.scan_request.camera_settings
         await self._require_camera_idle()
         config = dark_recording_config(settings, request.frames)
+        # A retake keeps the last good dark until the new one is complete:
+        # a failed or cancelled retake leaves the session (and its scans) as they were.
+        kept = usable_dark(session)
         self._update_session(
             session_id,
-            dark=SessionDark(state="recording", settings=CaptureFingerprint.from_config(config)),
+            dark=SessionDark(
+                state="recording",
+                settings=CaptureFingerprint.from_config(config),
+                previous=kept.model_copy(update={"previous": None}) if kept else None,
+            ),
         )
         self._dark_tasks[session_id] = asyncio.create_task(self._execute_dark(session_id, config))
         return self.get_session(session_id)
@@ -238,7 +252,8 @@ class AcquisitionService:
                 raise RuntimeError(status.error or "Запись тёмного кадра не удалась")
             if status.status == "stopped" or not status.file_path:
                 raise RuntimeError("Запись тёмного кадра остановлена")
-            update_dark(state="completed", file_path=status.file_path, frame_count=status.frame_count, error=None)
+            update_dark(state="completed", file_path=status.file_path, frame_count=status.frame_count,
+                        error=None, previous=None)
             self._refresh_dark_matches(session_id)
         except asyncio.CancelledError:
             update_dark(state="failed", error="Отменено")
@@ -262,7 +277,7 @@ class AcquisitionService:
         """Stage 2: the saved cube, reflectance from the PTFE lines by default."""
 
         session, scan = self._finished_scan(session_id, scan_id)
-        if request.reflectance and not scan.dark_matches:
+        if request.reflectance and not self._scan_dark_path(session, scan):
             raise ValueError(
                 "Для коэффициента отражения нужен тёмный кадр этой сессии с теми же настройками камеры"
             )
@@ -312,10 +327,21 @@ class AcquisitionService:
             "stray_light_correction": False,
             "white_from_scene": False,
             "illumination_field": False,
-            "dark_current_path": session.dark.file_path if scan.dark_matches and session.dark else None,
+            "dark_current_path": AcquisitionService._scan_dark_path(session, scan),
         }
         values.update(overrides)
         return BuildParams(**values)
+
+    @staticmethod
+    def _scan_dark_path(session: AcquisitionSession, scan: SessionScan) -> str | None:
+        """The dark subtracted from this scan: the one pinned when it matched,
+        else (records saved before pinning) the session's valid dark."""
+
+        if not scan.dark_matches:
+            return None
+        if scan.dark_path:
+            return scan.dark_path
+        return matched_dark_path(session, scan.settings)
 
     def _set_scan_job(self, session_id: str, scan_id: str, **job_ids) -> AcquisitionSession:
         session = self.get_session(session_id)
@@ -326,11 +352,17 @@ class AcquisitionService:
         return self._update_session(session_id, scans=scans)
 
     def _refresh_dark_matches(self, session_id: str) -> None:
+        """After a new dark: scans with its settings get it; a scan already
+        matched to an earlier dark keeps that one (the files stay on disk)."""
+
         session = self.get_session(session_id)
-        scans = [
-            scan.model_copy(update={"dark_matches": dark_matches(session, scan.settings)})
-            for scan in session.scans
-        ]
+        scans = []
+        for scan in session.scans:
+            if scan.dark_matches and scan.dark_path:
+                scans.append(scan)
+                continue
+            path = matched_dark_path(session, scan.settings)
+            scans.append(scan.model_copy(update={"dark_matches": path is not None, "dark_path": path}))
         if scans != session.scans:
             self._update_session(session_id, scans=scans)
 
@@ -344,6 +376,11 @@ class AcquisitionService:
         if busy:
             raise RuntimeError(f"{busy}; новый скан — после завершения")
         await self._require_camera_idle()
+        # A taken name would only be refused by the recorder after the slider
+        # has moved to A: check it first.
+        check_name = getattr(self._capture, "check_output_name", None)
+        if check_name is not None:
+            await check_name(request.camera_settings.output_name)
 
         slider_status = await self._stage.get_status(refresh=True)
         plan = build_scan_plan(request, session, slider_status)
@@ -363,6 +400,7 @@ class AcquisitionService:
                     state=scan.state,
                     settings=settings,
                     dark_matches=dark_matches(session, settings),
+                    dark_path=matched_dark_path(session, settings),
                 ),
             ],
         )

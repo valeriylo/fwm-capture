@@ -408,3 +408,141 @@ def test_page_reload_resumes_the_session_with_fresh_slider_state(tmp_path) -> No
         assert (await service.resume_or_create_session()).session_id != first.session_id
 
     asyncio.run(run())
+
+
+# ------------------------------------------------- dark retake and file names (M5 review)
+
+
+class RetakeCapture(LeasedCapture):
+    """Darks finish on their own: the first one at /rec/dark_1.avi, later ones as scripted."""
+
+    def __init__(self, outcomes: list[str]) -> None:
+        super().__init__()
+        self.outcomes = outcomes  # per dark recording: "completed" or "failed"
+        self.darks = 0
+        self.taken: set[str] = set()
+        self.stage_calls_before_name_check: list[str] = []
+
+    async def start_recording(self, config: RecordingConfig) -> RecordingStatus:
+        if (config.output_name or "").startswith("dark_"):
+            self.darks += 1
+        return await super().start_recording(config)
+
+    async def get_recording_status(self, recording_id: str) -> RecordingStatus:
+        status = await FakeCapture.get_recording_status(self, recording_id)
+        if (self.configs[-1].output_name or "").startswith("dark_") and self.polls >= 3:
+            outcome = self.outcomes[self.darks - 1]
+            update = ({"status": "completed", "frame_count": 40, "file_path": f"/rec/dark_{self.darks}.avi"}
+                      if outcome == "completed" else {"status": "failed", "error": "камера отключилась"})
+            self.status = status.model_copy(update=update)
+        return self.status
+
+    async def check_output_name(self, name: str | None) -> None:
+        if name in self.taken:
+            raise ValueError("Запись с таким именем уже существует. Укажите другое имя.")
+
+
+def _service(capture, tmp_path, stage=None, builds=None):
+    stage = stage or FakeStage()
+    service = AcquisitionService(
+        capture, stage, orchestrator=ScanOrchestrator(capture, stage, poll_interval_s=0.001),
+        sessions_dir=tmp_path / "sessions", builds=builds or FakeBuilds(),
+    )
+    service.dark_poll_interval_s = 0.001
+    return service
+
+
+async def _record_dark(service, sid, settings=SETTINGS):
+    await service.start_session_dark(sid, SessionDarkRequest(camera_settings=settings, frames=35))
+    await _wait_for(lambda: service.get_session(sid).dark.state != "recording")
+    return service.get_session(sid).dark
+
+
+async def _scan(service, sid, settings=SETTINGS):
+    request = ScanPlanRequest(camera_settings=settings.model_copy(update={"max_duration_s": 5}),
+                              stage_start=10, stage_end=100, pre_roll_s=0, post_roll_s=0)
+    scan = await service.start_scan(sid, request)
+    await _wait_for(lambda: service.get_scan(scan.scan_id).state == ScanState.COMPLETED)
+    return scan.scan_id
+
+
+def test_failed_dark_retake_keeps_the_previous_dark_for_the_session_and_its_scans(tmp_path) -> None:
+    async def run() -> None:
+        capture, builds = RetakeCapture(["completed", "failed"]), FakeBuilds()
+        service = _service(capture, tmp_path, builds=builds)
+        sid = (await service.create_session()).session_id
+        assert (await _record_dark(service, sid)).file_path == "/rec/dark_1.avi"
+        scan_id = await _scan(service, sid)
+
+        # The retake is recording: the good dark stays reachable meanwhile.
+        session = await service.start_session_dark(sid, SessionDarkRequest(camera_settings=SETTINGS))
+        assert session.dark.state == "recording" and session.dark.previous.file_path == "/rec/dark_1.avi"
+        await _wait_for(lambda: service.get_session(sid).dark.state != "recording")
+
+        session = service.get_session(sid)
+        assert session.dark.state == "failed" and "отключилась" in session.dark.error
+        assert session.dark.previous.file_path == "/rec/dark_1.avi"
+        # Earlier scan and a new scan both still build reflectance with the first dark.
+        assert session.scans[0].dark_matches and session.scans[0].dark_path == "/rec/dark_1.avi"
+        service.start_session_build(sid, scan_id, SessionBuildRequest(white_lines=(0, 10)))
+        assert builds.calls[-1][1].dark_current_path == "/rec/dark_1.avi"
+        second = await _scan(service, sid)
+        assert service.get_session(sid).scans[1].dark_path == "/rec/dark_1.avi"
+        service.start_quicklook(sid, second)
+        assert builds.calls[-1][1].dark_current_path == "/rec/dark_1.avi"
+        await service.shutdown()
+
+    asyncio.run(run())
+
+
+def test_a_scan_keeps_its_own_dark_after_a_retake_with_other_settings(tmp_path) -> None:
+    async def run() -> None:
+        capture, builds = RetakeCapture(["completed", "completed"]), FakeBuilds()
+        service = _service(capture, tmp_path, builds=builds)
+        sid = (await service.create_session()).session_id
+        await _record_dark(service, sid)
+        first = await _scan(service, sid)
+
+        brighter = SETTINGS.model_copy(update={"gain_db": 12.0})
+        dark = await _record_dark(service, sid, brighter)
+        assert (dark.state, dark.file_path, dark.previous) == ("completed", "/rec/dark_2.avi", None)
+        second = await _scan(service, sid, brighter)
+
+        scans = service.get_session(sid).scans
+        assert [(scan.dark_matches, scan.dark_path) for scan in scans] == [
+            (True, "/rec/dark_1.avi"), (True, "/rec/dark_2.avi")]
+        service.start_session_build(sid, first, SessionBuildRequest(white_lines=(0, 10)))
+        assert builds.calls[-1][1].dark_current_path == "/rec/dark_1.avi"
+        service.start_session_build(sid, second, SessionBuildRequest(white_lines=(0, 10)))
+        assert builds.calls[-1][1].dark_current_path == "/rec/dark_2.avi"
+        await service.shutdown()
+
+    asyncio.run(run())
+
+
+def test_a_taken_file_name_is_refused_before_the_slider_moves(tmp_path) -> None:
+    class CountingStage(FakeStage):
+        moves = 0
+
+        async def move_to(self, *args, **kwargs):
+            CountingStage.moves += 1
+            return await super().move_to(*args, **kwargs)
+
+        async def run_between(self, *args, **kwargs):
+            CountingStage.moves += 1
+            return await super().run_between(*args, **kwargs)
+
+    async def run() -> None:
+        capture = RetakeCapture(["completed"])
+        capture.taken = {"scan_007"}
+        service = _service(capture, tmp_path, stage=CountingStage())
+        sid = (await service.create_session()).session_id
+        request = ScanPlanRequest(camera_settings=SETTINGS.model_copy(update={"output_name": "scan_007", "max_duration_s": 5}),
+                                  stage_start=10, stage_end=100, pre_roll_s=0, post_roll_s=0)
+        with pytest.raises(ValueError, match="уже существует"):
+            await service.start_scan(sid, request)
+        assert CountingStage.moves == 0
+        assert service.get_session(sid).scans == []
+        await service.shutdown()
+
+    asyncio.run(run())

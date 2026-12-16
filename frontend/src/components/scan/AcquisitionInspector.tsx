@@ -60,7 +60,7 @@ export function AcquisitionInspector({ flow }: { flow: ScanWorkflow }) {
           {planned?.expected_lines != null && <Row name="Строк в проходе" value={String(planned.expected_lines)} />}
           {planned?.expected_duration_s != null && <Row name="Длительность" value={`${planned.expected_duration_s.toFixed(1)} с`} />}
           {planned?.stage_speed != null && <Row name="Скорость слайдера" value={`${planned.stage_speed} ед./с`} />}
-          <Row name="Имя файла" value={settings.outputName} />
+          <Row name="Имя файла" value={flow.outputName ?? '—'} />
         </Box>
       ) : (
         <Stack spacing={1.5}>
@@ -89,8 +89,9 @@ export function AcquisitionInspector({ flow }: { flow: ScanWorkflow }) {
               {PIXEL_FORMAT_OPTIONS.map((option) => <MenuItem key={option.id} value={option.id}>{option.label}</MenuItem>)}
             </Select>
           </FormControl>
-          <TextField size="small" label="Имя файла" value={settings.outputName}
-            onChange={(event) => editSettings({ outputName: event.target.value })} disabled={locked} />
+          <TextField size="small" label="Имя файла" value={flow.outputNameDraft}
+            onChange={(event) => flow.setOutputName(event.target.value)} disabled={locked}
+            helperText="Не меняет параметры съёмки. Пусто — следующее свободное имя." />
           {!planned && (
             <TextField size="small" label="Длительность прохода, с (пусто — до «Стоп»)" type="number"
               value={settings.maxDurationS ?? ''} disabled={locked}
