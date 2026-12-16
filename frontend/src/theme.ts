@@ -16,7 +16,8 @@ export function createAppTheme(mode: PaletteMode) {
   return createTheme({
     palette: {
       mode,
-      primary: { main: dark ? DARK.primary : '#4b52d0' },
+      // Dark text on the light indigo: white on #8189ff is only 3:1.
+      primary: dark ? { main: DARK.primary, contrastText: '#0e1030' } : { main: '#4b52d0', contrastText: '#ffffff' },
       secondary: { main: dark ? '#3fcf8e' : '#1f7a4d' },
       success: { main: dark ? '#3fcf8e' : '#1f7a4d' },
       error: { main: dark ? '#e5484d' : '#c62a2f' },
@@ -68,7 +69,9 @@ export function createAppTheme(mode: PaletteMode) {
       MuiCardContent: { styleOverrides: { root: {
         '@media (max-width: 599.95px)': { padding: 16, '&:last-child': { paddingBottom: 16 } },
       } } },
-      MuiTypography: { styleOverrides: { root: { overflowWrap: 'anywhere' } } },
+      // Long words wrap only when they cannot fit (never «Съё|мка»); paths
+      // and ids that need breaking anywhere set it themselves.
+      MuiTypography: { styleOverrides: { root: { overflowWrap: 'break-word' } } },
       MuiDialog: { styleOverrides: { paper: { minWidth: 0 } } },
       MuiDialogContent: { styleOverrides: { root: {
         minHeight: 0,

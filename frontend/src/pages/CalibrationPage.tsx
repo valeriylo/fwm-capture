@@ -237,8 +237,10 @@ export function CalibrationPage() {
     {!camera?.connected && <Alert severity="info">Для измерений подключите камеру на вкладке «Подключение». Эталоны и сохранённые результаты доступны без камеры.</Alert>}
     {camera?.dark_current_active && <Alert severity="info">Камера снимает тёмный ток. Измерение эталонов доступно после завершения или отмены съёмки.</Alert>}
     {camera?.recording_active && <Alert severity="info">Дождитесь завершения съёмки, чтобы измерить эталоны.</Alert>}
-    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: '220px minmax(0, 1fr) 520px' }, alignItems: 'start', gap: 2 }}>
-      <Card component="aside" aria-label="Сохранённые профили"><CardContent>
+    {/* Wraps by the space it has: the preview never shrinks below 420 px;
+        the results column moves under it before that. */}
+    <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 2 }}>
+      <Card component="aside" aria-label="Сохранённые профили" sx={{ flex: '1 1 220px', maxWidth: { xs: '100%', md: 260 }, minWidth: 0 }}><CardContent>
         <Stack spacing={2} sx={{ maxHeight: { xs: 280, lg: 'calc(100dvh - 180px)' }, overflowY: 'auto' }}>
           <Typography>Сохранённые профили</Typography>
           {profiles.isPending && <LinearProgress />}
@@ -267,8 +269,8 @@ export function CalibrationPage() {
           {measurements.length > 0 && <Typography variant="caption" color="text.secondary">Чтобы восстановить другой набор, сначала удалите текущие измерения.</Typography>}
         </Stack>
       </CardContent></Card>
-      <Card component="section" aria-label="Preview и область измерения"><CardContent><Stack spacing={1}>
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', lg: 'minmax(0, 1fr) minmax(0, 1fr) 110px' }, gap: 1 }}>
+      <Card component="section" aria-label="Preview и область измерения" sx={{ flex: '999 1 420px', minWidth: 0 }}><CardContent><Stack spacing={1}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', lg: 'minmax(0, 1fr) minmax(0, 1fr) auto' }, gap: 1 }}>
           {([['y_start', 'Y начало поиска'], ['y_end', 'Y конец поиска']] as const).map(([key, label]) =>
             <TextField key={key} label={label} type="number" value={searchRegion[key]} disabled={busy}
               onChange={(event) => setSearchRegion({ ...searchRegion, [key]: Number(event.target.value) })} />)}
@@ -283,7 +285,13 @@ export function CalibrationPage() {
         <Box sx={{ position: 'relative', width: '100%', maxWidth: frame.width && frame.height ? `calc(clamp(260px, calc(100dvh - 420px), 560px) * ${frame.width / frame.height})` : undefined, alignSelf: 'center', minHeight: frame.width ? undefined : 200, bgcolor: '#000', borderRadius: 1, overflow: 'hidden', touchAction: 'none', cursor: busy ? 'wait' : searchConfirmed && searchValid ? 'crosshair' : 'default' }}
           onPointerDown={(event) => { if (!busy && frame.width && searchConfirmed && searchValid) { event.currentTarget.setPointerCapture(event.pointerId); pointerStart.current = coordinate(event) } }}
           onPointerMove={updateObjectRange} onPointerUp={(event) => { updateObjectRange(event); pointerStart.current = null }} onPointerCancel={() => { pointerStart.current = null }}>
-          <img ref={preview.imgRef} alt="Preview для выделения объекта калибровки" onLoad={onFrame} draggable={false} style={{ width: '100%', display: 'block' }} />
+          <img ref={preview.imgRef} alt="Preview для выделения объекта калибровки" onLoad={onFrame} draggable={false}
+            style={{ width: '100%', display: camera?.connected && !preview.error ? 'block' : 'none' }} />
+          {(!camera?.connected || preview.error) && (
+            <Box sx={{ height: 200, display: 'grid', placeItems: 'center', color: 'grey.500', fontSize: 13, textAlign: 'center', px: 2 }}>
+              {camera?.connected ? 'Нет кадра с камеры' : 'Камера не подключена: изображения нет'}
+            </Box>
+          )}
           {searchValid && <Box aria-label="Диапазон поиска по Y" sx={{ pointerEvents: 'none', position: 'absolute',
             left: 0, width: '100%', top: `${searchRegion.y_start / frame.height * 100}%`, height: `${(searchRegion.y_end - searchRegion.y_start) / frame.height * 100}%`,
             borderTop: '1px dashed #fbbf24', borderBottom: '1px dashed #fbbf24' }} />}
@@ -292,12 +300,12 @@ export function CalibrationPage() {
             width: `${(region.x_end - region.x_start) / frame.width * 100}%`, height: `${(searchRegion.y_end - searchRegion.y_start) / frame.height * 100}%`,
             border: '2px solid #38bdf8', bgcolor: 'rgba(56,189,248,.12)' }} />}
         </Box>
-        <Typography variant="caption" color="text.secondary">{!frame.width ? 'Ожидание кадра камеры…' : searchConfirmed ? 'Выделите объект по X на изображении.' : 'Подтвердите диапазон Y, чтобы выделить и измерить объект.'}</Typography>
+        <Typography variant="caption" color="text.secondary">{!camera?.connected ? 'Подключите камеру, чтобы выделить и измерить объект.' : !frame.width ? 'Ожидание кадра камеры…' : searchConfirmed ? 'Выделите объект по X на изображении.' : 'Подтвердите диапазон Y, чтобы выделить и измерить объект.'}</Typography>
         {frame.width > 0 && !regionValid && <Alert severity="warning">Выделите ненулевую полосу по X внутри кадра.</Alert>}
         <Button variant="contained" disabled={busy || !searchConfirmed || !searchValid || !camera?.connected || camera.recording_active || camera.dark_current_active || !regionValid || !selected || !!preview.error || exposure !== exposurePreview || gain !== gainPreview}
           onClick={() => { setError(null); capture.mutate() }}>{capture.isPending ? 'Измеряем 8 кадров…' : 'Добавить измерение объекта'}</Button>
       </Stack></CardContent></Card>
-      <Stack spacing={1.5} sx={{ minWidth: 0 }}>
+      <Stack spacing={1.5} sx={{ minWidth: 0, flex: '1 1 440px', maxWidth: { xs: '100%', xl: 560 } }}>
         <Card component="section" aria-label="Эталон и камера"><CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}><Stack spacing={0.75}>
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
             <FormControl fullWidth sx={{ minWidth: 0 }}><InputLabel>Эталон</InputLabel>

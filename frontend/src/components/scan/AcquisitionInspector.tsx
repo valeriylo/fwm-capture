@@ -1,14 +1,14 @@
-import { Box, Button, Chip, FormControl, InputLabel, MenuItem, Select, Stack, TextField, Typography } from '@mui/material'
+import { Box, Button, FormControl, InputLabel, MenuItem, Select, Stack, TextField, Typography } from '@mui/material'
 import { useState } from 'react'
 import { PIXEL_FORMAT_OPTIONS, RECORDING_FPS_MODES, SCAN_BINNING_OPTIONS, fpsFromMode } from '../../constants/capture'
 import type { BinningId, ScanWorkflow } from '../../hooks/useScanWorkflow'
 import { MONO_FONT } from '../../theme'
 
 const SOURCE_LABELS = {
-  auto: { label: 'автонастройка', color: 'success' },
-  manual: { label: 'вручную', color: 'warning' },
-  dark: { label: 'как тёмный кадр', color: 'info' },
-  default: { label: 'по умолчанию', color: 'default' },
+  auto: { label: 'из автонастройки', color: 'text.secondary' },
+  manual: { label: 'изменены вручную', color: 'warning.main' },
+  dark: { label: 'как у тёмного кадра', color: 'text.secondary' },
+  default: { label: 'по умолчанию — нужна автонастройка', color: 'text.secondary' },
 } as const
 
 function Row({ name, value }: { name: string; value: string }) {
@@ -40,11 +40,12 @@ export function AcquisitionInspector({ flow }: { flow: ScanWorkflow }) {
 
   return (
     <Stack spacing={2} component="aside" aria-label="Параметры съёмки">
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-        <Typography variant="subtitle2">Съёмка</Typography>
-        <Chip size="small" variant="outlined" color={sourceInfo.color} label={sourceInfo.label} />
-        <Box sx={{ flex: 1 }} />
-        <Button size="small" onClick={() => setEditing(!editing)} disabled={locked && !editing}>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography variant="subtitle2" component="h2">Параметры съёмки</Typography>
+          <Typography variant="caption" sx={{ color: sourceInfo.color }}>{sourceInfo.label}</Typography>
+        </Box>
+        <Button size="small" onClick={() => setEditing(!editing)} disabled={locked && !editing} sx={{ flex: 'none', mt: -0.5 }}>
           {editing ? 'Готово' : 'Изменить'}
         </Button>
       </Stack>

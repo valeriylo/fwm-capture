@@ -269,7 +269,7 @@ export function CapturePage() {
                   aria-label="Действия съёмки"
                   sx={{ position: { xs: 'fixed', lg: 'static' }, bottom: 0, left: 0, right: 0,
                     zIndex: { xs: 1100, lg: 'auto' }, bgcolor: 'background.paper',
-                    borderTop: { xs: 1, lg: 0 }, borderColor: 'divider',
+                    borderTop: { xs: '1px solid', lg: 0 }, borderTopColor: { xs: 'divider' },
                     p: { xs: 1.5, lg: 0 }, pb: { xs: 'max(12px, env(safe-area-inset-bottom))', lg: 0 },
                     flexWrap: 'wrap', '& > .MuiButton-root': { flex: { xs: '1 1 0', lg: 'initial' }, minHeight: 48 },
                     '& > .MuiTypography-root': { width: '100%' } }}>

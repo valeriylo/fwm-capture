@@ -9,8 +9,19 @@
 
 export type StepId = 'hardware' | 'scene' | 'range' | 'focus' | 'autosetup' | 'dark' | 'scan' | 'build' | 'view'
 
-/** done: finished; active: running now; warn: done but no longer valid; todo: not yet. */
-export type StepState = 'done' | 'active' | 'warn' | 'todo'
+/**
+ * done: checked now; past: not re-checked, but taken as given earlier in this
+ * session (scene and focus once a plan or scan exists, A/B restored from last
+ * time); active: running now; warn: done but no longer valid; todo: not yet.
+ */
+export type StepState = 'done' | 'past' | 'active' | 'warn' | 'todo'
+
+/** The steps grouped as the operator thinks of them; the ids stay the same. */
+export const PHASES: Array<{ title: string; steps: StepId[] }> = [
+  { title: 'Подготовка', steps: ['hardware', 'scene', 'range', 'focus'] },
+  { title: 'Съёмка', steps: ['autosetup', 'dark', 'scan'] },
+  { title: 'Результат', steps: ['build', 'view'] },
+]
 
 export interface StepInfo {
   id: StepId
@@ -24,6 +35,8 @@ export interface WorkflowFacts {
   cameraConnected: boolean
   sliderConnected: boolean
   pointsReady: boolean
+  /** A and B were restored from a previous session and not set again since. */
+  pointsRestored?: boolean
   /** A↔B in mm when the slider scale is calibrated, else null. */
   rangeMm: number | null
   rangeUnits: number | null
@@ -63,11 +76,14 @@ export function deriveSteps(f: WorkflowFacts): StepInfo[] {
     : step('hardware', f.cameraConnected || f.sliderConnected ? 'warn' : 'todo',
       !f.cameraConnected ? 'нет камеры' : 'нет слайдера')
 
-  // Manual checks count as done once a later step has been done in this session.
-  const scene = step('scene', f.sceneConfirmed || later ? 'done' : 'todo')
+  // A manual check not confirmed in this session, but a later step was done:
+  // shown as «past» (taken as given), not as checked now.
+  const scene = step('scene', f.sceneConfirmed ? 'done' : later ? 'past' : 'todo')
   const rangeDetail = f.rangeMm != null ? `${Math.round(f.rangeMm)} мм` : f.rangeUnits != null ? `${f.rangeUnits} ед.` : undefined
-  const range = step('range', f.pointsReady ? 'done' : 'todo', f.pointsReady ? rangeDetail : undefined)
-  const focus = step('focus', f.focusConfirmed || later ? 'done' : 'todo')
+  const range = f.pointsReady
+    ? step('range', f.pointsRestored ? 'past' : 'done', f.pointsRestored ? 'проверить' : rangeDetail)
+    : step('range', 'todo')
+  const focus = step('focus', f.focusConfirmed ? 'done' : later ? 'past' : 'todo')
 
   const autosetup = f.autoSetupRunning
     ? step('autosetup', 'active', 'замер')
@@ -98,7 +114,18 @@ export function deriveSteps(f: WorkflowFacts): StepInfo[] {
   return [hardware, scene, range, focus, autosetup, dark, scan, build, view]
 }
 
-/** The step to open: one that is running, else the first one not done. */
-export function suggestedStep(steps: StepInfo[]): StepId {
-  return (steps.find((item) => item.state === 'active') ?? steps.find((item) => item.state !== 'done') ?? steps[steps.length - 1]).id
+/**
+ * The step to open: one that is running; away from the rig (no camera) the
+ * result of the session; else the first one not done.
+ */
+export function suggestedStep(steps: StepInfo[], context: { cameraConnected?: boolean } = {}): StepId {
+  const active = steps.find((item) => item.state === 'active')
+  if (active) return active.id
+  const byId = Object.fromEntries(steps.map((item) => [item.id, item])) as Record<StepId, StepInfo>
+  if (context.cameraConnected === false) {
+    if (byId.build?.state === 'done') return 'view'
+    if (byId.scan?.state === 'done') return 'build'
+  }
+  const settled = (state: StepState) => state === 'done' || state === 'past'
+  return (steps.find((item) => !settled(item.state)) ?? steps[steps.length - 1]).id
 }

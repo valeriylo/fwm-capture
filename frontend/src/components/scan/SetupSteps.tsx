@@ -58,7 +58,7 @@ export function SceneStep({ flow }: { flow: ScanWorkflow }) {
 
 /** Step 3: jog the slider, set A and B (components/rig/SliderPointsPanel). */
 export function RangeStep({ hw }: { hw: RigHardware }) {
-  return <Panel><SliderPointsPanel hw={hw} /></Panel>
+  return <SliderPointsPanel hw={hw} />
 }
 
 /**

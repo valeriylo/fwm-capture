@@ -1,5 +1,6 @@
 import { Box, Typography, useTheme } from '@mui/material'
 import { useState, type MouseEvent } from 'react'
+import { useElementSize } from '../../hooks/useElementSize'
 import { MONO_FONT } from '../../theme'
 
 export interface SpectrumSeries {
@@ -10,12 +11,12 @@ export interface SpectrumSeries {
   dashed?: boolean
 }
 
-const WIDTH = 640
-const HEIGHT = 300
+// Drawn in CSS pixels at the measured width: labels stay 11 px and lines
+// 2 px whatever the plot's size (a fixed viewBox shrank them to ~6 px).
 const LEFT = 44
 const RIGHT = 12
 const TOP = 12
-const PLOT_BOTTOM = 246
+const AXIS = 54 // strip, wavelength labels and the unit under the plot
 
 // Approximate colours of the visible range for the strip under the x axis.
 const SPECTRUM_STOPS: Array<[number, string]> = [
@@ -43,14 +44,22 @@ function format(value: number, reflectance: boolean): string {
  * above the axis are drawn at the top; the hover readout gives them exactly).
  * Hovering shows every value at the nearest band.
  */
-export function SpectraChart({ wavelengths, series, reflectance, weakBelowNm }: {
+export function SpectraChart({ wavelengths, series, reflectance, weakBelowNm, height = 280, hint }: {
   wavelengths: number[]
   series: SpectrumSeries[]
   reflectance: boolean
   weakBelowNm?: number | null
+  /** Total height in CSS px. */
+  height?: number
+  /** Shown under the plot while nothing is hovered. */
+  hint?: string
 }) {
   const theme = useTheme()
   const [hover, setHover] = useState<number | null>(null)
+  const [boxRef, box] = useElementSize<HTMLDivElement>()
+  const WIDTH = Math.max(280, box.width || 560)
+  const HEIGHT = height
+  const PLOT_BOTTOM = HEIGHT - AXIS
   if (wavelengths.length < 2) return null
   const low = wavelengths[0]
   const high = wavelengths[wavelengths.length - 1]
@@ -59,12 +68,14 @@ export function SpectraChart({ wavelengths, series, reflectance, weakBelowNm }: 
   const lit = (index: number) => !weakBelowNm || wavelengths[index] >= weakBelowNm
   const top = axisMax(series.flatMap((item) => item.values.filter((_value, index) => lit(index))), reflectance)
   const yOf = (value: number) => PLOT_BOTTOM - (Math.max(0, Math.min(value, top)) / top) * (PLOT_BOTTOM - TOP)
-  const ticks = Array.from({ length: Math.floor(high / 100) - Math.ceil(low / 100) + 1 }, (_, index) => (Math.ceil(low / 100) + index) * 100)
+  const tickStep = WIDTH < 380 ? 200 : 100
+  const ticks = Array.from({ length: Math.floor(high / tickStep) - Math.ceil(low / tickStep) + 1 },
+    (_, index) => (Math.ceil(low / tickStep) + index) * tickStep)
   const levels = reflectance ? [0, 0.5, 1].filter((value) => value <= top) : [0, top / 2, top]
 
   const onMove = (event: MouseEvent<SVGSVGElement>) => {
-    const box = event.currentTarget.getBoundingClientRect()
-    const nm = low + (((event.clientX - box.left) / box.width) * WIDTH - LEFT) / (WIDTH - LEFT - RIGHT) * (high - low)
+    const rect = event.currentTarget.getBoundingClientRect()
+    const nm = low + (((event.clientX - rect.left) / rect.width) * WIDTH - LEFT) / (WIDTH - LEFT - RIGHT) * (high - low)
     let best = 0
     wavelengths.forEach((value, index) => {
       if (Math.abs(value - nm) < Math.abs(wavelengths[best] - nm)) best = index
@@ -76,8 +87,8 @@ export function SpectraChart({ wavelengths, series, reflectance, weakBelowNm }: 
     values.map((value, index) => `${index ? 'L' : 'M'}${xOf(wavelengths[index]).toFixed(1)} ${yOf(value).toFixed(1)}`).join(' ')
 
   return (
-    <Box>
-      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" style={{ width: '100%', display: 'block' }}
+    <Box ref={boxRef} sx={{ minWidth: 0 }}>
+      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} width={WIDTH} height={HEIGHT} role="img" style={{ width: '100%', height: 'auto', display: 'block' }}
         aria-label={`Спектры: ${series.map((item) => item.label).join(', ') || 'нет точек'}`}
         onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
         <defs>
@@ -90,7 +101,7 @@ export function SpectraChart({ wavelengths, series, reflectance, weakBelowNm }: 
         {weakBelowNm && weakBelowNm > low && (
           <g>
             <rect x={LEFT} y={TOP} width={xOf(weakBelowNm) - LEFT} height={PLOT_BOTTOM - TOP} fill={theme.palette.warning.main} opacity={0.1} />
-            <text x={LEFT + 4} y={TOP + 12} fontSize="10" fill={theme.palette.warning.main}>мало света</text>
+            <text x={LEFT + 4} y={PLOT_BOTTOM - 6} fontSize="11" fill={theme.palette.warning.main}>мало света</text>
           </g>
         )}
         {levels.map((value) => (
@@ -120,7 +131,7 @@ export function SpectraChart({ wavelengths, series, reflectance, weakBelowNm }: 
       <Typography component="div" sx={{ minHeight: 22, fontFamily: MONO_FONT, fontSize: 12, color: 'text.secondary',
         display: 'flex', flexWrap: 'wrap', columnGap: 1.5 }}>
         {hover == null ? (
-          <span>{series.length ? 'Наведите на график, чтобы увидеть значения' : 'Нажмите на изображение, чтобы добавить точку'}</span>
+          <span>{hint ?? (series.length ? 'Наведите на график, чтобы увидеть значения' : 'Нажмите на изображение, чтобы добавить точку')}</span>
         ) : (
           <>
             <span style={{ color: theme.palette.text.primary }}>{wavelengths[hover].toFixed(0)} нм</span>

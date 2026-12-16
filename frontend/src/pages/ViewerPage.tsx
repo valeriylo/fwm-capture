@@ -4,7 +4,6 @@ import { useEffect, useMemo } from 'react'
 import { Link as RouterLink, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import { CubeReview } from '../components/review/CubeReview'
-import { ReviewSections } from '../components/review/ReviewSections'
 import { ShellSlot } from '../components/shell/ShellSlots'
 import { useSessionState } from '../hooks/useSessionState'
 import { MONO_FONT } from '../theme'
@@ -17,9 +16,9 @@ function shortDate(iso?: string | null): string {
 
 /**
  * «Просмотр» (milestone 5): any built cube. Sidebar: cubes, newest first.
- * Centre: the image, probe points and spectra (components/review/CubeReview).
- * Right: how the cube was made, a check per part (services/hsi/review.py).
- * Export is its own screen (pages/ExportPage).
+ * Main: the cube workspace (components/review/CubeReview) — image, probe
+ * points, spectra and how the cube was made, a check per part
+ * (services/hsi/review.py). Export is its own screen (pages/ExportPage).
  */
 export function ViewerPage() {
   const [params, setParams] = useSearchParams()
@@ -75,24 +74,14 @@ export function ViewerPage() {
         )}
       </ShellSlot>
 
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', minHeight: '100%' }}>
-        <Box sx={{ flex: '999 1 560px', minWidth: 0, p: { xs: 2, md: 3 } }}>
-          {files.isSuccess && !cubes.length && (
-            <Alert severity="info">Собранных кубов нет. Соберите скан на шаге «Сборка и отражение».</Alert>
-          )}
-          {files.error && <Alert severity="error">{files.error.message}</Alert>}
-          {review.isPending && activeId && <LinearProgress />}
-          {review.error && <Alert severity="error">Куб {activeId}: {review.error.message}</Alert>}
-          {review.data && <CubeReview review={review.data} />}
-        </Box>
-        {review.data && (
-          <Box component="aside" aria-label="Как получен куб" sx={{ flex: '1 1 280px', maxWidth: { xs: '100%', lg: 340 },
-            borderLeft: { lg: 1 }, borderTop: { xs: 1, lg: 0 }, borderColor: 'divider', px: 2.5, py: 1.5,
-            bgcolor: (theme) => (theme.palette.mode === 'dark' ? '#0e0f11' : '#f7f8fa') }}>
-            <Typography variant="subtitle2" sx={{ pt: 1 }}>Как получен куб</Typography>
-            <ReviewSections sections={review.data.sections} />
-          </Box>
+      <Box sx={{ minWidth: 0, p: { xs: 2, md: 3 } }}>
+        {files.isSuccess && !cubes.length && (
+          <Alert severity="info">Собранных кубов нет. Соберите скан на шаге «Сборка и отражение».</Alert>
         )}
+        {files.error && <Alert severity="error">{files.error.message}</Alert>}
+        {review.isPending && activeId && <LinearProgress />}
+        {review.error && <Alert severity="error">Куб {activeId}: {review.error.message}</Alert>}
+        {review.data && <CubeReview review={review.data} />}
       </Box>
     </>
   )

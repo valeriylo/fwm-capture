@@ -1,10 +1,9 @@
-import { Alert, Box, Button, LinearProgress, Stack, Typography } from '@mui/material'
+import { Alert, Button, LinearProgress, Stack } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
 import { Link as RouterLink } from 'react-router-dom'
 import { api } from '../../api/client'
 import type { ScanWorkflow } from '../../hooks/useScanWorkflow'
 import { CubeReview } from '../review/CubeReview'
-import { ReviewSections } from '../review/ReviewSections'
 import { SessionBuildPanel } from '../SessionBuildPanel'
 
 /**
@@ -32,21 +31,17 @@ export function ViewStep({ flow }: { flow: ScanWorkflow }) {
   })
   if (!result) return <Alert severity="info">Сначала соберите куб (шаг «Сборка и отражение»).</Alert>
   const id = encodeURIComponent(result.hsi_id)
+  const actions = (
+    <>
+      <Button variant="contained" component={RouterLink} to={`/viewer/export?hsi=${id}`}>Выгрузка</Button>
+      <Button variant="outlined" component={RouterLink} to={`/viewer?hsi=${id}`}>Открыть в просмотре</Button>
+    </>
+  )
   return (
-    <Stack spacing={3}>
+    <Stack spacing={2}>
       {review.isPending && <LinearProgress />}
       {review.error && <Alert severity="error">{review.error.message}</Alert>}
-      {review.data && <CubeReview review={review.data} />}
-      {review.data && (
-        <Box>
-          <Typography variant="subtitle2" sx={{ mb: 0.5 }}>Как получен куб</Typography>
-          <ReviewSections sections={review.data.sections} columns={2} />
-        </Box>
-      )}
-      <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
-        <Button variant="contained" component={RouterLink} to={`/viewer/export?hsi=${id}`}>Выгрузка</Button>
-        <Button variant="outlined" component={RouterLink} to={`/viewer?hsi=${id}`}>Открыть в просмотре</Button>
-      </Stack>
+      {review.data ? <CubeReview review={review.data} actions={actions} /> : <Stack direction="row" spacing={1}>{actions}</Stack>}
     </Stack>
   )
 }

@@ -1,7 +1,8 @@
-import { Alert, Box, Button, LinearProgress, Stack, Typography } from '@mui/material'
+import { Alert, Box, Button, LinearProgress, Link, Stack, Typography } from '@mui/material'
 import type { ScanWorkflow } from '../../hooks/useScanWorkflow'
 import { MONO_FONT } from '../../theme'
 import type { ScanState } from '../../types/api'
+import type { StepId } from '../../utils/scanSteps'
 import { describeFingerprint } from '../../utils/sessionDark'
 import { AutoSetupPanel } from '../AutoSetupPanel'
 import type { RigHardware } from '../../hooks/useRigHardware'
@@ -69,48 +70,79 @@ export function AutoSetupStep({ flow, hw }: { flow: ScanWorkflow; hw: RigHardwar
  * Step 6: one dark frame per session, lens cap on (POST sessions/{id}/dark).
  * The backend subtracts it from every scan of the session with the same
  * exposure, gain, binning and ROI.
+ *
+ * One state, one message: recording / valid for these settings / taken with
+ * other settings / none yet; a failed retake says the previous dark still
+ * holds.
  */
-export function DarkStep({ flow }: { flow: ScanWorkflow }) {
-  const { dark, darkFits, darkRunning } = flow
+export function DarkStep({ flow, onOpen }: { flow: ScanWorkflow; onOpen: (id: StepId) => void }) {
+  const { dark, validDark, darkFits, darkRunning } = flow
   const blocked = !flow.session || !flow.cameraConnected || flow.scanOpen || flow.autoSetupRunning || darkRunning || flow.recordDark.isPending || flow.busyElsewhere
-  return (
-    <Stack spacing={2}>
-      {!flow.plan && (
-        <Alert severity="info">Сначала автонастройка: тёмный кадр снимается с её экспозицией и усилением.</Alert>
-      )}
+  const record = () => flow.recordDark.mutate()
+  const failed = dark?.state === 'failed' ? dark : null
+
+  if (darkRunning) {
+    return (
       <Panel>
         <Stack spacing={1.5}>
-          <Typography>
-            Наденьте крышку на объектив и запишите тёмный кадр: 35 кадров с параметрами из панели «Съёмка». После записи
-            снимите крышку.
-          </Typography>
-          <Box>
-            <Button variant={darkFits ? 'outlined' : 'contained'} onClick={() => flow.recordDark.mutate()} disabled={blocked}>
-              {darkRunning ? `Запись… ${dark?.frame_count ?? 0} кадров` : darkFits ? 'Переснять тёмный кадр' : 'Записать тёмный кадр'}
-            </Button>
-          </Box>
-          {darkRunning && <LinearProgress />}
+          <Typography>Крышка на объективе. Идёт запись: {dark?.frame_count ?? 0} из 35 кадров.</Typography>
+          <LinearProgress variant="determinate" value={Math.min(100, ((dark?.frame_count ?? 0) / 35) * 100)} />
         </Stack>
       </Panel>
-      {dark?.state === 'failed' && (
+    )
+  }
+
+  return (
+    <Stack spacing={2}>
+      {failed && (
         <Alert severity="error">
-          Тёмный кадр: {dark.error}.{flow.validDark ? ` Прежний тёмный кадр (${flow.validDark.frame_count} кадров) остаётся в силе.` : ''}
+          Не записан: {failed.error}.{validDark ? ` Прежний тёмный кадр (${validDark.frame_count} кадров) остаётся в силе.` : ''}
         </Alert>
       )}
-      {dark?.state === 'completed' && darkFits && (
-        <Alert severity="success">Тёмный кадр сессии записан: {dark.frame_count} кадров. Снимите крышку: он вычитается из сканов автоматически.</Alert>
-      )}
-      {dark?.state === 'completed' && !darkFits && (
-        <Alert severity="warning">
-          Тёмный кадр снят с другими настройками ({describeFingerprint(dark.settings)}). Наденьте крышку и запишите заново.
-        </Alert>
+      {darkFits && validDark ? (
+        <Panel>
+          <Stack spacing={1.5}>
+            <Typography>
+              Тёмный кадр сессии: {validDark.frame_count} кадров, {describeFingerprint(validDark.settings)}. Подходит к
+              текущим параметрам и вычитается из сканов сам.
+            </Typography>
+            <Typography color="text.secondary" variant="body2">Снимите крышку с объектива перед сканом.</Typography>
+            <Box>
+              <Button size="small" color="inherit" onClick={record} disabled={blocked} sx={{ color: 'text.secondary' }}>
+                Переснять
+              </Button>
+            </Box>
+          </Stack>
+        </Panel>
+      ) : (
+        <Panel>
+          <Stack spacing={1.5}>
+            {validDark && (
+              <Typography color="warning.main">
+                Есть тёмный кадр с другими параметрами ({describeFingerprint(validDark.settings)}): к текущим он не подходит.
+              </Typography>
+            )}
+            {!flow.plan && !validDark && (
+              <Typography color="text.secondary" variant="body2">
+                Обычно его пишут после автонастройки, с её экспозицией и усилением.{' '}
+                <Link component="button" type="button" onClick={() => onOpen('autosetup')} sx={{ verticalAlign: 'baseline' }}>
+                  Открыть автонастройку
+                </Link>
+              </Typography>
+            )}
+            <Typography>Наденьте крышку на объектив и запишите 35 кадров с параметрами из панели «Съёмка».</Typography>
+            <Box>
+              <Button variant="contained" onClick={record} disabled={blocked}>Записать тёмный кадр</Button>
+            </Box>
+          </Stack>
+        </Panel>
       )}
     </Stack>
   )
 }
 
 /** Step 7: the A → B pass, with progress and the remaining time. */
-export function ScanRunStep({ flow, hw }: { flow: ScanWorkflow; hw: RigHardware }) {
+export function ScanRunStep({ flow, hw, onOpen }: { flow: ScanWorkflow; hw: RigHardware; onOpen: (id: StepId) => void }) {
   const { scan, scanOpen, cameraBusy } = flow
   const recording = scan?.recording
   const progress = scan?.progress
@@ -120,6 +152,10 @@ export function ScanRunStep({ flow, hw }: { flow: ScanWorkflow; hw: RigHardware 
   const telemetry = scan?.telemetry
   const canStart = !!flow.session && flow.cameraConnected && !scanOpen && !flow.startScan.isPending && flow.pointsReady
     && !flow.autoSetupRunning && !flow.darkRunning && !flow.busyElsewhere
+  const canStop = scanOpen && scan?.state !== 'stage_unavailable' && scan?.state !== 'pending'
+  // Without a matching dark the scan records, but reflectance cannot be built:
+  // the main action is then the dark; recording anyway stays one click away.
+  const rawOnly = !!flow.session && !flow.darkFits
 
   return (
     <Stack spacing={2}>
@@ -131,8 +167,12 @@ export function ScanRunStep({ flow, hw }: { flow: ScanWorkflow; hw: RigHardware 
           синхронизации движения и камеры в этом режиме нет.
         </Alert>
       )}
-      {flow.session && !flow.darkFits && !scanOpen && (
-        <Alert severity="warning">Нет тёмного кадра с этими настройками: скан запишется, но отражение не собрать.</Alert>
+      {rawOnly && !scanOpen && (
+        <Alert severity="warning" action={
+          <Button color="inherit" size="small" onClick={() => onOpen('dark')} sx={{ whiteSpace: 'nowrap' }}>Записать тёмный кадр</Button>
+        }>
+          Нет тёмного кадра с этими параметрами: отражение из такого скана не собрать.
+        </Alert>
       )}
       {flow.busyElsewhere && <Alert severity="info">Камера занята: {hw.cameraStatus?.busy_with}.</Alert>}
 
@@ -151,8 +191,16 @@ export function ScanRunStep({ flow, hw }: { flow: ScanWorkflow; hw: RigHardware 
       )}
 
       <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
-        <Button variant="contained" size="large" onClick={() => flow.startScan.mutate()} disabled={!canStart}>Начать скан</Button>
-        <Button variant="contained" color="error" onClick={() => flow.stopScan.mutate()} disabled={!cameraBusy || flow.stopScan.isPending}>Стоп</Button>
+        {!scanOpen && (
+          <Button variant={rawOnly ? 'outlined' : 'contained'} size="large" onClick={() => flow.startScan.mutate()} disabled={!canStart}>
+            {rawOnly ? 'Скан без отражения' : flow.automated ? 'Начать скан A → B' : 'Начать запись'}
+          </Button>
+        )}
+        {canStop && (
+          <Button variant="contained" color="error" size="large" onClick={() => flow.stopScan.mutate()} disabled={flow.stopScan.isPending}>
+            {flow.stopScan.isPending ? 'Останавливаю…' : 'Стоп'}
+          </Button>
+        )}
         {scan && <Typography color="text.secondary">{SCAN_STATE_LABELS[scan.state]}</Typography>}
       </Stack>
 

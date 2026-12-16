@@ -40,11 +40,18 @@ assert.equal(steps.range.detail, '202 мм')
 assert.equal(byId({ ...ready, rangeMm: null }).range.detail, '531308 ед.')
 assert.equal(suggestedStep(deriveSteps({ ...base, ...ready })), 'scene')
 
-// Manual checks count as done once auto-setup has a plan.
+// Manual checks not confirmed now but implied by a plan are «past», not «done»;
+// they do not hold up the suggested step.
 const plan = { exposure_us: 190000, gain_db: 6.9, fps: 5 }
 steps = byId({ ...ready, plan })
-assert.equal(steps.scene.state, 'done')
-assert.equal(steps.focus.state, 'done')
+assert.equal(steps.scene.state, 'past')
+assert.equal(steps.focus.state, 'past')
+assert.equal(byId({ ...ready, plan, sceneConfirmed: true }).scene.state, 'done')
+assert.equal(suggestedStep(deriveSteps({ ...base, ...ready, plan })), 'dark')
+// Restored A/B ask to be checked.
+const restored = byId({ ...ready, pointsRestored: true })
+assert.equal(restored.range.state, 'past')
+assert.equal(restored.range.detail, 'проверить')
 assert.equal(steps.autosetup.detail, '190 мс · 5 fps')
 assert.equal(byId({ ...ready, plan, settingsOverridden: true }).autosetup.state, 'warn')
 
@@ -67,6 +74,11 @@ steps = byId(built)
 assert.equal(steps.scan.detail, '2 скана')
 assert.equal(steps.build.state, 'done')
 assert.equal(suggestedStep(deriveSteps(built)), 'view')
+// Away from the rig the session opens on its result, not on «Оборудование».
+const offline = { ...built, cameraConnected: false, sliderConnected: false }
+assert.equal(suggestedStep(deriveSteps(offline), { cameraConnected: false }), 'view')
+assert.equal(suggestedStep(deriveSteps({ ...offline, build: { state: 'none', fraction: null } }), { cameraConnected: false }), 'build')
+assert.equal(suggestedStep(deriveSteps({ ...base }), { cameraConnected: false }), 'hardware')
 assert.equal(byId({ build: { state: 'running', fraction: 0.4 } }).build.detail, '40 %')
 
 // Focus measure: sharp detail scores higher than the same scene blurred, and

@@ -331,6 +331,7 @@ export function useScanWorkflow(hw: RigHardware) {
     cameraConnected,
     sliderConnected: !!sliderStatus?.connected,
     pointsReady: !!sliderStatus?.points_ready,
+    pointsRestored: !!sliderStatus?.points_restored_at,
     rangeMm,
     rangeUnits,
     sceneConfirmed: !!sessionChecks.scene,

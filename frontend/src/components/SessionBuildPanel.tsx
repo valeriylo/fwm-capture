@@ -1,8 +1,9 @@
-import { Alert, Box, Button, Card, CardContent, Chip, LinearProgress, Slider, Stack, Typography } from '@mui/material'
+import { Alert, Box, Button, LinearProgress, Slider, Stack, Typography } from '@mui/material'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { Link as RouterLink } from 'react-router-dom'
 import { api } from '../api/client'
+import { useElementSize } from '../hooks/useElementSize'
+import { countOf } from '../utils/format'
 import type { AcquisitionSession, BuildJobStatus, QuicklookInfo, SessionScan } from '../types/api'
 
 const DONE = new Set(['completed', 'failed'])
@@ -47,17 +48,22 @@ function WhiteFractionStrip({ quicklook, height }: { quicklook: QuicklookInfo; h
 }
 
 /**
- * Two-stage build of a session scan (milestone 2, minimal UI).
+ * Two-stage build of a session scan (milestone 2).
  *
  * 1. Quicklook: raw minus the session dark, in a few seconds, with the
  *    automatic PTFE range pre-selected.
  * 2. The user checks or moves the PTFE range, then builds the reflectance
  *    cube (or a raw − dark cube). The session dark is applied by the backend.
+ *
+ * The image is fitted to the window and the range and build buttons sit
+ * beside it when there is room, so the action is in view without scrolling.
+ * Ranges are half-open [start, end) in the API and shown inclusive.
  */
 export function SessionBuildPanel({ session, scan, live }: { session: AcquisitionSession; scan: SessionScan; live: boolean }) {
   const queryClient = useQueryClient()
   const [range, setRange] = useState<[number, number] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [boxRef, box] = useElementSize<HTMLDivElement>()
 
   const quicklookJob = useBuildJob(scan.quicklook_job_id, live)
   const { data: quicklook } = useQuery({
@@ -102,125 +108,125 @@ export function SessionBuildPanel({ session, scan, live }: { session: Acquisitio
   const buildRunning = !!buildJob.data && !DONE.has(buildJob.data.status)
   const ptfeLines = range ? range[1] - range[0] : 0
   const enoughPtfe = !!quicklook && ptfeLines >= quicklook.min_white_lines
-  const imageWidth = quicklook ? Math.round((IMAGE_HEIGHT * quicklook.samples) / quicklook.lines) : 0
+  // Fitted to the window so the build buttons beside it stay in view.
+  const imageHeight = Math.max(300, Math.min(IMAGE_HEIGHT, (typeof window !== 'undefined' ? window.innerHeight : 900) - 330))
+  const imageWidth = quicklook ? Math.round((imageHeight * quicklook.samples) / quicklook.lines) : 0
+  const sideBySide = box.width >= imageWidth + 120 + 300
+  const canReflect = scan.dark_matches && enoughPtfe
+  const suggested = quicklook?.suggested_white_lines as [number, number] | null | undefined
+  const atSuggested = !!suggested && !!range && suggested[0] === range[0] && suggested[1] === range[1]
+
+  const controls = quicklook && (
+    <Stack spacing={2} sx={{ flex: '1 1 300px', minWidth: 0, maxWidth: 480 }}>
+      <Box>
+        <Typography variant="overline" color="text.secondary" sx={{ lineHeight: 1.5 }}>Строки PTFE</Typography>
+        <Typography sx={{ fontSize: 18, fontVariantNumeric: 'tabular-nums' }}>
+          {range ? <>{formatSpan(range)} <Box component="span" sx={{ color: 'text.secondary', fontSize: 14 }}>· {countOf(ptfeLines, 'строка', 'строки', 'строк')}</Box></> : '—'}
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+          {range
+            ? atSuggested ? 'Найдены автоматически. Проверьте на изображении и поправьте ползунком.' : 'Отмечены вручную.'
+            : 'Чистая полоса PTFE не найдена — отметьте строки ползунком справа от изображения.'}
+          {suggested && !atSuggested && (
+            <Button size="small" sx={{ ml: 0.5, verticalAlign: 'baseline', py: 0 }} onClick={() => setRange(suggested)}>
+              Вернуть {formatSpan(suggested)}
+            </Button>
+          )}
+        </Typography>
+      </Box>
+      {range && !enoughPtfe && (
+        <Alert severity="warning">Мало строк PTFE: нужно не меньше {quicklook.min_white_lines}.</Alert>
+      )}
+      {!scan.dark_matches && (
+        <Alert severity="warning">Нет тёмного кадра с настройками этого скана: отражение не собрать, только сырые данные.</Alert>
+      )}
+      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
+        <Button variant={result ? 'outlined' : 'contained'} onClick={() => startBuild.mutate(true)}
+          disabled={!canReflect || startBuild.isPending || buildRunning}>
+          {result?.reflectance_scale_factor ? 'Собрать отражение заново' : 'Собрать отражение'}
+        </Button>
+        <Button color="inherit" onClick={() => startBuild.mutate(false)} disabled={startBuild.isPending || buildRunning}
+          sx={{ color: 'text.secondary' }}>
+          Без отражения
+        </Button>
+      </Stack>
+      <JobProgress job={buildJob.data} />
+      {result && !buildRunning && (
+        <Alert severity="success">
+          Собран {result.hsi_id}: {result.height} × {result.width} × {result.bands}
+          {result.reflectance_scale_factor ? ', отражение' : ', без отражения'}
+          {result.white_reference_lines ? `, PTFE ${countOf(result.white_reference_lines, 'строка', 'строки', 'строк')}` : ''}.
+        </Alert>
+      )}
+      <Typography variant="caption" color="text.secondary">
+        {countOf(quicklook.lines, 'строка', 'строки', 'строк')} × {quicklook.samples} точек × {quicklook.bands} каналов
+        {quicklook.wavelength_range_nm ? `, ${quicklook.wavelength_range_nm[0].toFixed(0)}–${quicklook.wavelength_range_nm[1].toFixed(0)} нм` : ''}.
+        Полоса у изображения — доля точек строки на уровне PTFE; строка годится от {Math.round(quicklook.white_fraction_threshold * 100)} %.
+      </Typography>
+    </Stack>
+  )
 
   return (
-    <Card>
-      <CardContent>
-        <Stack spacing={2}>
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-            <Typography variant="subtitle1" sx={{ flexGrow: 1 }}>Сборка: {name}</Typography>
-            <Chip
-              size="small"
-              color={scan.dark_matches ? 'success' : 'warning'}
-              label={scan.dark_matches ? 'Тёмный кадр сессии вычитается' : 'Нет тёмного кадра с этими настройками'}
-            />
-          </Stack>
-          {error && <Alert severity="error">{error}</Alert>}
+    <Stack spacing={2} ref={boxRef}>
+      <Typography variant="body2" color="text.secondary">
+        Скан <Box component="span" sx={{ color: 'text.primary', fontFamily: 'inherit' }}>{name}</Box>
+        {' · '}{scan.dark_matches ? 'тёмный кадр сессии вычитается' : 'без тёмного кадра'}
+      </Typography>
+      {error && <Alert severity="error">{error}</Alert>}
 
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-            <Button variant={quicklook ? 'outlined' : 'contained'} onClick={() => startQuicklook.mutate()} disabled={startQuicklook.isPending || quicklookRunning}>
-              1. Быстрый просмотр
+      {!quicklook && (
+        <Stack spacing={1.5} sx={{ maxWidth: 560 }}>
+          <Typography>Быстрый просмотр: сырые данные минус тёмный кадр, несколько секунд. На нём отмечаются строки PTFE.</Typography>
+          <Box>
+            <Button variant="contained" onClick={() => startQuicklook.mutate()} disabled={startQuicklook.isPending || quicklookRunning}>
+              Быстрый просмотр
             </Button>
-            <Typography variant="caption" color="text.secondary">
-              Сырые данные − тёмный кадр, несколько секунд. Проверьте скан и отметьте строки PTFE.
-            </Typography>
-          </Stack>
-          <JobProgress job={quicklookJob.data} />
-
-          {quicklook && scan.quicklook_job_id && (
-            <Stack spacing={1}>
-              <Stack direction="row" spacing={1} sx={{ alignItems: 'stretch' }}>
-                <Box sx={{ position: 'relative', height: IMAGE_HEIGHT, width: imageWidth, flexShrink: 0, bgcolor: 'black' }}>
-                  <img
-                    src={api.quicklookImageUrl(scan.quicklook_job_id)}
-                    alt={`Быстрый просмотр ${name}`}
-                    style={{ display: 'block', height: IMAGE_HEIGHT, width: imageWidth }}
-                  />
-                  {range && (
-                    <Box
-                      sx={{
-                        position: 'absolute',
-                        left: 0,
-                        right: 0,
-                        top: `${(range[0] / quicklook.lines) * 100}%`,
-                        height: `${(ptfeLines / quicklook.lines) * 100}%`,
-                        border: '2px solid',
-                        borderColor: enoughPtfe ? 'success.main' : 'warning.main',
-                        bgcolor: 'rgba(46,160,67,0.12)',
-                        pointerEvents: 'none',
-                      }}
-                    />
-                  )}
-                </Box>
-                <WhiteFractionStrip quicklook={quicklook} height={IMAGE_HEIGHT} />
-                {/* Vertical slider: value grows upwards, cube lines grow downwards. */}
-                <Slider
-                  orientation="vertical"
-                  sx={{ height: IMAGE_HEIGHT }}
-                  min={0}
-                  max={quicklook.lines}
-                  value={range ? [quicklook.lines - range[1], quicklook.lines - range[0]] : [0, 0]}
-                  onChange={(_event, value) => {
-                    const [low, high] = value as number[]
-                    setRange([quicklook.lines - high, quicklook.lines - low])
-                  }}
-                  valueLabelDisplay="auto"
-                  valueLabelFormat={(value) => `строка ${quicklook.lines - value}`}
-                  aria-label="Строки PTFE"
-                />
-              </Stack>
-              <Typography variant="body2">
-                {range
-                  ? `PTFE: строки ${range[0]}–${range[1]} (${ptfeLines} строк)`
-                  : 'Чистая полоса PTFE не найдена автоматически — отметьте строки ползунком.'}
-                {quicklook.suggested_white_lines && (
-                  <Button size="small" sx={{ ml: 1 }} onClick={() => setRange(quicklook.suggested_white_lines as [number, number])}>
-                    Авто: {quicklook.suggested_white_lines[0]}–{quicklook.suggested_white_lines[1]}
-                  </Button>
-                )}
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                {quicklook.lines} строк × {quicklook.samples} точек × {quicklook.bands} каналов
-                {quicklook.wavelength_range_nm ? `, ${quicklook.wavelength_range_nm[0].toFixed(0)}–${quicklook.wavelength_range_nm[1].toFixed(0)} нм` : ''}.
-                Полоса справа — доля точек строки на уровне PTFE; строка годится от {Math.round(quicklook.white_fraction_threshold * 100)} %.
-                Нужно не меньше {quicklook.min_white_lines} строк только с PTFE по всей ширине.
-              </Typography>
-              {range && !enoughPtfe && (
-                <Alert severity="warning">Мало строк PTFE: нужно не меньше {quicklook.min_white_lines}.</Alert>
-              )}
-            </Stack>
-          )}
-
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-            <Button
-              variant="contained"
-              onClick={() => startBuild.mutate(true)}
-              disabled={!scan.dark_matches || !enoughPtfe || startBuild.isPending || buildRunning}
-            >
-              2. Собрать отражение
-            </Button>
-            <Button variant="outlined" onClick={() => startBuild.mutate(false)} disabled={startBuild.isPending || buildRunning}>
-              Без отражения (сырые − тёмный)
-            </Button>
-          </Stack>
-          <JobProgress job={buildJob.data} />
-          {result && (
-            <Alert
-              severity="success"
-              action={
-                <Button component={RouterLink} to={`/viewer?hsi=${encodeURIComponent(result.hsi_id)}`} size="small">
-                  Открыть
-                </Button>
-              }
-            >
-              Куб {result.hsi_id}: {result.height}×{result.width}×{result.bands}
-              {result.reflectance_scale_factor ? `, отражение ×${result.reflectance_scale_factor}` : ''}
-              {result.white_reference_lines ? `, PTFE ${result.white_reference_lines} строк` : ''}.
-            </Alert>
-          )}
+          </Box>
         </Stack>
-      </CardContent>
-    </Card>
+      )}
+      <JobProgress job={quicklookJob.data} />
+
+      {quicklook && scan.quicklook_job_id && (
+        <Stack direction={sideBySide ? 'row' : 'column'} spacing={3} sx={{ alignItems: 'flex-start' }}>
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'stretch', flex: 'none' }}>
+            <Box sx={{ position: 'relative', height: imageHeight, width: imageWidth, flexShrink: 0, bgcolor: 'black',
+              borderRadius: 1, overflow: 'hidden' }}>
+              <img src={api.quicklookImageUrl(scan.quicklook_job_id)} alt={`Быстрый просмотр ${name}`}
+                style={{ display: 'block', height: imageHeight, width: imageWidth }} />
+              {range && (
+                <Box sx={{ position: 'absolute', left: 0, right: 0, pointerEvents: 'none',
+                  top: `${(range[0] / quicklook.lines) * 100}%`, height: `${(ptfeLines / quicklook.lines) * 100}%`,
+                  borderTop: '1.5px dashed', borderBottom: '1.5px dashed', borderColor: enoughPtfe ? 'success.main' : 'warning.main',
+                  bgcolor: enoughPtfe ? 'rgba(46,160,67,0.14)' : 'rgba(245,166,35,0.14)' }} />
+              )}
+            </Box>
+            <WhiteFractionStrip quicklook={quicklook} height={imageHeight} />
+            {/* Vertical slider: value grows upwards, cube lines grow downwards. */}
+            <Slider orientation="vertical" sx={{ height: imageHeight }} min={0} max={quicklook.lines}
+              value={range ? [quicklook.lines - range[1], quicklook.lines - range[0]] : [0, 0]}
+              onChange={(_event, value) => {
+                const [low, high] = value as number[]
+                setRange([quicklook.lines - high, quicklook.lines - low])
+              }}
+              valueLabelDisplay="auto" valueLabelFormat={(value) => `строка ${quicklook.lines - value}`}
+              aria-label="Строки PTFE" getAriaValueText={(value) => `строка ${quicklook.lines - value}`} />
+          </Stack>
+          {controls}
+        </Stack>
+      )}
+      {quicklook && (
+        <Box>
+          <Button size="small" color="inherit" onClick={() => startQuicklook.mutate()} disabled={startQuicklook.isPending || quicklookRunning}
+            sx={{ color: 'text.secondary' }}>
+            Обновить быстрый просмотр
+          </Button>
+        </Box>
+      )}
+    </Stack>
   )
+}
+
+/** A half-open line range [start, end) as people read it: «285–556». */
+function formatSpan([start, end]: [number, number]): string {
+  return `${start}–${Math.max(start, end - 1)}`
 }

@@ -18,15 +18,15 @@ const ORDER: StepId[] = ['hardware', 'scene', 'range', 'focus', 'autosetup', 'da
 
 /** What each step is for (StepFrame "purpose"). */
 const PURPOSE: Record<StepId, string> = {
-  hardware: 'Камера по USB, слайдер по Bluetooth. Устройства, подключённые в прошлый раз, подключаются одной кнопкой.',
-  scene: 'Объекты и полоса PTFE под щелью. Проверьте и отметьте.',
-  range: 'Начало и конец прохода. Скан, автонастройка и «Перейти в A/B» двигают каретку только между A и B.',
+  hardware: 'Камера по USB, слайдер по Bluetooth. Устройства с прошлого раза подключаются одной кнопкой.',
+  scene: 'Объекты и полоса PTFE под щелью.',
+  range: 'Начало и конец прохода. Слайдер ездит только между A и B.',
   focus: 'Резкость и диафрагма по живому превью.',
-  autosetup: 'Слайдер проходит A↔B, камера меряет свет; затем рассчитываются экспозиция, усиление, fps и скорость. Результат сразу попадает в панель «Съёмка».',
-  dark: 'Сигнал сенсора без света. Один кадр на сессию, вычитается из каждого скана с теми же настройками.',
-  scan: 'Проход A → B с записью: ход, оставшееся время и проверка записи.',
-  build: 'Быстрый просмотр, выбор строк PTFE и куб отражения.',
-  view: 'Куб в цвете, спектры по точкам и проверка каждого шага, из которого он получен.',
+  autosetup: 'Замер света на проходе A ↔ B. Экспозиция, усиление, частота кадров и скорость слайдера подбираются сами.',
+  dark: 'Сигнал сенсора без света. Один на сессию, вычитается из каждого скана с теми же настройками.',
+  scan: 'Проход A → B с записью.',
+  build: 'Быстрый просмотр, строки PTFE и куб отражения.',
+  view: 'Цвет, спектры в точках и проверка каждого этапа.',
 }
 
 /** Steps whose work depends on the capture settings: the inspector is shown beside them. */
@@ -51,8 +51,13 @@ export function ScanPage() {
   const hw = useRigHardware()
   const flow = useScanWorkflow(hw)
   const [chosen, setChosen] = useSessionState<StepId | null>('scan', 'step', null)
-  const current = chosen ?? suggestedStep(flow.steps)
+  const current = chosen ?? suggestedStep(flow.steps, { cameraConnected: flow.cameraConnected })
   const [confirmNew, setConfirmNew] = useState(false)
+  /** Open a step and move keyboard focus to its heading. */
+  const goTo = (id: StepId) => {
+    setChosen(id)
+    requestAnimationFrame(() => document.querySelector<HTMLElement>('main h2')?.focus())
+  }
 
   // A scan that starts (also from auto-setup's «Сразу запустить скан») opens its step.
   const shownScan = useRef<string | null>(null)
@@ -67,6 +72,11 @@ export function ScanPage() {
   const index = ORDER.indexOf(current)
   const next = ORDER[index + 1]
   const stepInfo = flow.steps[index]
+  // Restored A/B are «past» but must be checked first: no «Дальше» until they are set again.
+  const nextReady = stepInfo.state === 'done' || (stepInfo.state === 'past' && current !== 'range')
+  // Stop is available for the whole scan, moving to A included; a pending
+  // slider decision has its own buttons in step 7.
+  const canStop = flow.scanOpen && flow.scan?.state !== 'stage_unavailable' && flow.scan?.state !== 'pending'
   const fraction = flow.scan?.progress?.fraction
   const activity = flow.scanOpen
     ? `Скан${fraction != null ? ` ${Math.round(fraction * 100)} %` : ''}`
@@ -77,8 +87,8 @@ export function ScanPage() {
     scene: <SceneStep flow={flow} />,
     range: <RangeStep hw={hw} />,
     focus: <FocusStep flow={flow} />,
-    dark: <DarkStep flow={flow} />,
-    scan: <ScanRunStep flow={flow} hw={hw} />,
+    dark: <DarkStep flow={flow} onOpen={goTo} />,
+    scan: <ScanRunStep flow={flow} hw={hw} onOpen={goTo} />,
     build: <BuildStep flow={flow} />,
     view: <ViewStep flow={flow} />,
   }
@@ -86,7 +96,7 @@ export function ScanPage() {
   return (
     <>
       <ShellSlot slot="sidebar">
-        <StepList steps={flow.steps} selected={current} onSelect={setChosen} />
+        <StepList steps={flow.steps} selected={current} onSelect={goTo} />
       </ShellSlot>
       <ShellSlot slot="header">
         <Typography color="text.secondary">/</Typography>
@@ -105,9 +115,9 @@ export function ScanPage() {
           sx={{ color: 'text.secondary', display: { xs: 'none', sm: 'inline-flex' } }}>
           Новая сессия
         </Button>
-        {flow.cameraBusy && (
+        {canStop && (
           <Button size="small" variant="contained" color="error" onClick={() => flow.stopScan.mutate()} disabled={flow.stopScan.isPending}>
-            Стоп
+            {flow.stopScan.isPending ? 'Останавливаю…' : 'Стоп скана'}
           </Button>
         )}
       </ShellSlot>
@@ -120,19 +130,22 @@ export function ScanPage() {
 
           {/* Auto-setup stays mounted: a probe keeps running while another step is open. */}
           <Box sx={{ display: current === 'autosetup' ? 'block' : 'none' }}>
-            <StepFrame index={ORDER.indexOf('autosetup') + 1} title={flow.steps[4].title} purpose={PURPOSE.autosetup} next="dark" onNext={setChosen}>
+            <StepFrame index={ORDER.indexOf('autosetup') + 1} title={flow.steps[4].title} purpose={PURPOSE.autosetup} next="dark"
+              nextReady={flow.steps[4].state === 'done'} onNext={goTo}>
               <AutoSetupStep flow={flow} hw={hw} />
             </StepFrame>
           </Box>
           {current !== 'autosetup' && (
-            <StepFrame index={index + 1} title={stepInfo.title} purpose={PURPOSE[current]} next={next} onNext={setChosen}>
+            <StepFrame index={index + 1} title={stepInfo.title} purpose={PURPOSE[current]} next={next} nextReady={nextReady} onNext={goTo}>
               {content[current]}
             </StepFrame>
           )}
         </Box>
         {WITH_SETTINGS.has(current) && (
-          <Box sx={{ flex: '1 1 280px', maxWidth: { xs: '100%', lg: 340 }, borderLeft: { lg: 1 }, borderTop: { xs: 1, lg: 0 },
-            borderColor: 'divider', p: 2.5, bgcolor: (theme) => (theme.palette.mode === 'dark' ? '#0e0f11' : '#f7f8fa') }}>
+          <Box sx={(theme) => ({ flex: '1 1 280px', maxWidth: { xs: '100%', lg: 340 }, p: 2.5,
+            // Full shorthands: a responsive «borderLeft: 1» resets the colour to the text colour.
+            borderLeft: { lg: `1px solid ${theme.palette.divider}` }, borderTop: { xs: `1px solid ${theme.palette.divider}`, lg: 'none' },
+            bgcolor: theme.palette.mode === 'dark' ? '#0e0f11' : '#f7f8fa' })}>
             <AcquisitionInspector flow={flow} />
           </Box>
         )}

@@ -2,12 +2,7 @@ import {
   Alert,
   Box,
   Button,
-  Card,
-  CardContent,
-  Checkbox,
-  Chip,
   FormControl,
-  FormControlLabel,
   InputLabel,
   LinearProgress,
   MenuItem,
@@ -19,6 +14,8 @@ import {
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { api } from '../api/client'
+import { countOf } from '../utils/format'
+import { Disclosure, Panel } from './scan/StepFrame'
 import type {
   AutoSetupPlan,
   AutoSetupState,
@@ -82,7 +79,6 @@ export function AutoSetupPanel({
   const [unitsPerLine, setUnitsPerLine] = useState(10)
   const [targetPercent, setTargetPercent] = useState(75)
   const [maxGain, setMaxGain] = useState(12)
-  const [startScan, setStartScan] = useState(false)
   const [setup, setSetup] = useState<AutoSetupStatus | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [reportedScan, setReportedScan] = useState<string | null>(null)
@@ -136,7 +132,8 @@ export function AutoSetupPanel({
         units_per_line: samplingMode === 'step' ? unitsPerLine : null,
         target_level: targetPercent / 100,
         max_gain_db: maxGain,
-        start_scan: startScan,
+        // The scan is always the operator's own command (dark frame first).
+        start_scan: false,
       }),
     onSuccess: (status) => {
       setError(null)
@@ -153,107 +150,112 @@ export function AutoSetupPanel({
 
   const needsPoints = automated && !pointsReady
   const plan = live?.plan ?? null
+  const fields = running || disabled
+  const expectedLines = samplingMode === 'square' && squareStep && distanceUnits ? Math.round(distanceUnits / squareStep) : null
+  const sampling = samplingMode === 'square'
+    ? `Квадратный пиксель${expectedLines ? `: ≈ ${countOf(expectedLines, 'строка', 'строки', 'строк')} в проходе` : ''}`
+    : samplingMode === 'lines'
+      ? `${countOf(lines, 'строка', 'строки', 'строк')} в проходе`
+      : samplingMode === 'duration'
+        ? `Проход за ${duration} с`
+        : `Шаг ${unitsPerLine} ед. на строку`
+  const rangeMm = stageProfile?.mm_per_unit && distanceUnits ? Math.round(distanceUnits * stageProfile.mm_per_unit) : null
 
   return (
-    <Card>
-      <CardContent>
-        <Stack spacing={2}>
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-            <Typography variant="subtitle1" sx={{ fontWeight: 600, flexGrow: 1 }}>
-              Автонастройка по освещённости и длине прохода
-            </Typography>
-            {distanceUnits != null && <Chip size="small" label={`A↔B: ${distanceUnits} ед.`} />}
-          </Stack>
-          <Typography variant="body2" color="text.secondary">
+    <Stack spacing={2}>
+      <Panel>
+        <Stack spacing={1.5}>
+          <Typography>
             {automated
-              ? 'Слайдер проходит A↔B с потоковой камерой, экспозиция уточняется между проходами. Затем по замеру рассчитываются экспозиция, усиление, fps и скорость.'
-              : 'Без слайдера освещённость меряется в текущем положении — поставьте под камеру самую светлую часть объекта.'}
+              ? `Каретка встанет в A и пройдёт между A и B${rangeMm ? ` (${rangeMm} мм)` : ''} с включённой камерой: проход на каждый замер.`
+              : 'Слайдер без автоуправления: свет меряется в текущем положении. Поставьте под щель самую светлую часть сцены.'}
           </Typography>
-
-          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(4, minmax(0, 1fr))' }, gap: 1.5 }}>
-            <FormControl fullWidth size="small">
-              <InputLabel>Задать</InputLabel>
-              <Select
-                value={samplingMode}
-                label="Задать"
-                onChange={(event) => {
-                  setModeTouched(true)
-                  setSamplingMode(event.target.value as SamplingMode | 'square')
-                }}
-                disabled={running || disabled}
-              >
-                <MenuItem value="square" disabled={squareStep1x == null}>
-                  Квадратный пиксель
-                </MenuItem>
-                <MenuItem value="lines">Число строк</MenuItem>
-                <MenuItem value="duration">Длительность прохода</MenuItem>
-                <MenuItem value="step">Шаг, ед./строку</MenuItem>
-              </Select>
-            </FormControl>
-            {samplingMode === 'lines' && (
-              <TextField size="small" label="Строк в проходе" type="number" value={lines} onChange={(event) => setLines(Number(event.target.value))} disabled={running || disabled} />
-            )}
-            {samplingMode === 'duration' && (
-              <TextField size="small" label="Длительность, с" type="number" value={duration} onChange={(event) => setDuration(Number(event.target.value))} disabled={running || disabled} />
-            )}
-            {samplingMode === 'square' && squareStep != null && (
-              <TextField
-                size="small"
-                label="Шаг (калибровка), ед./строку"
-                value={`${squareStep.toFixed(1)}${distanceUnits ? ` → ${Math.round(distanceUnits / squareStep)} строк` : ''}`}
-                disabled
-              />
-            )}
-            {samplingMode === 'step' && (
-              <TextField size="small" label="Ед. координаты на строку" type="number" value={unitsPerLine} onChange={(event) => setUnitsPerLine(Number(event.target.value))} disabled={running || disabled} />
-            )}
-            <TextField size="small" label="Целевой уровень, %" type="number" value={targetPercent} onChange={(event) => setTargetPercent(Number(event.target.value))} disabled={running || disabled} />
-            <TextField size="small" label="Макс. усиление, дБ" type="number" value={maxGain} onChange={(event) => setMaxGain(Number(event.target.value))} disabled={running || disabled} />
-          </Box>
-
-          <Typography variant="caption" color="text.secondary">
-            {squareStep1x != null
-              ? `Квадратный пиксель: ${squareStep1x.toFixed(1)} ед./строку при биннинге 1` +
-                (stageProfile?.mm_per_pixel ? `, пиксель ${stageProfile.mm_per_pixel.toFixed(4)} мм` : '') +
-                (stageProfile?.mm_per_unit && distanceUnits ? `, A↔B ${(distanceUnits * stageProfile.mm_per_unit).toFixed(0)} мм` : '')
-              : 'Квадратный пиксель не откалиброван (Сборка HSI → «Масштаб: квадратный пиксель»): шаг берётся из числа строк или длительности.'}
+          <Typography variant="body2" color="text.secondary">
+            {sampling}, уровень сигнала {targetPercent} %, усиление не больше {maxGain} дБ.
           </Typography>
-
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ alignItems: { sm: 'center' } }}>
-            <Button
-              variant="contained"
-              onClick={() => start.mutate()}
-              disabled={!sessionId || running || disabled || needsPoints || start.isPending}
-            >
-              Автонастройка
-            </Button>
-            {running && (
-              <Button color="inherit" onClick={() => cancel.mutate()} disabled={cancel.isPending}>
-                Отменить
-              </Button>
-            )}
-            <FormControlLabel
-              control={<Checkbox checked={startScan} onChange={(event) => setStartScan(event.target.checked)} disabled={running || disabled} />}
-              label="Сразу запустить скан"
-            />
-          </Stack>
-
-          {needsPoints && <Alert severity="info">Сначала задайте точки A и B (шаг «Точки A и B»).</Alert>}
+          {needsPoints && <Alert severity="info">Сначала задайте точки A и B.</Alert>}
           {error && <Alert severity="error">{error}</Alert>}
           {live?.error && <Alert severity="error">{live.error}</Alert>}
-
-          {live && running && (
+          {running && live && (
             <Box>
               <Typography variant="body2">{live.message ?? STATE_LABELS[live.state]}</Typography>
               <LinearProgress sx={{ mt: 1 }} />
             </Box>
           )}
+          <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
+            {!running ? (
+              <Button variant={plan ? 'outlined' : 'contained'} onClick={() => start.mutate()}
+                disabled={!sessionId || disabled || needsPoints || start.isPending}>
+                {plan ? 'Измерить заново' : automated ? 'Измерить свет · проход A ↔ B' : 'Измерить свет'}
+              </Button>
+            ) : (
+              <Button variant="contained" color="error" onClick={() => cancel.mutate()} disabled={cancel.isPending}>
+                Остановить замер
+              </Button>
+            )}
+          </Stack>
+        </Stack>
+      </Panel>
 
+      {plan && (
+        <Stack spacing={1}>
+          <Typography variant="body2">
+            Готово. Ограничивает {LIMIT_LABELS[plan.limiting_factor] ?? plan.limiting_factor}; ожидаемый уровень
+            {' '}{(plan.predicted_level * 100).toFixed(0)} % диапазона
+            {plan.metering_range_nm ? `, свет мерился по спектру ${plan.metering_range_nm[0].toFixed(0)}–${plan.metering_range_nm[1].toFixed(0)} нм` : ''}.
+            {autoApplied ? ' Параметры — в панели «Съёмка».' : ''}
+          </Typography>
+          {plan.warnings.map((warning) => (
+            <Alert key={warning} severity="warning">{warning}</Alert>
+          ))}
+          {!autoApplied && !live?.scan_id && (
+            <Box>
+              <Button variant="outlined" onClick={() => onApply(plan)} disabled={disabled}>Применить к съёмке</Button>
+            </Box>
+          )}
+        </Stack>
+      )}
+
+      <Disclosure title="Как подбираются параметры">
+        <Stack spacing={1.5}>
+          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: 1.5 }}>
+            <FormControl fullWidth size="small">
+              <InputLabel>Число строк</InputLabel>
+              <Select value={samplingMode} label="Число строк" disabled={fields}
+                onChange={(event) => {
+                  setModeTouched(true)
+                  setSamplingMode(event.target.value as SamplingMode | 'square')
+                }}>
+                <MenuItem value="square" disabled={squareStep1x == null}>Квадратный пиксель</MenuItem>
+                <MenuItem value="lines">Задать число строк</MenuItem>
+                <MenuItem value="duration">Задать длительность</MenuItem>
+                <MenuItem value="step">Задать шаг слайдера</MenuItem>
+              </Select>
+            </FormControl>
+            {samplingMode === 'lines' && (
+              <TextField size="small" label="Строк в проходе" type="number" value={lines} onChange={(event) => setLines(Number(event.target.value))} disabled={fields} />
+            )}
+            {samplingMode === 'duration' && (
+              <TextField size="small" label="Длительность, с" type="number" value={duration} onChange={(event) => setDuration(Number(event.target.value))} disabled={fields} />
+            )}
+            {samplingMode === 'step' && (
+              <TextField size="small" label="Ед. координаты на строку" type="number" value={unitsPerLine} onChange={(event) => setUnitsPerLine(Number(event.target.value))} disabled={fields} />
+            )}
+            <TextField size="small" label="Целевой уровень, %" type="number" value={targetPercent} onChange={(event) => setTargetPercent(Number(event.target.value))} disabled={fields} />
+            <TextField size="small" label="Макс. усиление, дБ" type="number" value={maxGain} onChange={(event) => setMaxGain(Number(event.target.value))} disabled={fields} />
+          </Box>
+          <Typography variant="caption" color="text.secondary">
+            {squareStep1x != null
+              ? `Квадратный пиксель: шаг ${squareStep1x.toFixed(1)} ед. на строку при биннинге 1` +
+                (stageProfile?.mm_per_pixel ? `, пиксель ${stageProfile.mm_per_pixel.toFixed(4)} мм` : '') + '.'
+              : 'Масштаб «квадратный пиксель» не откалиброван: число строк задаётся вручную или длительностью.'}
+            {' '}Уровень — 99,9-й процентиль кадра от полного диапазона; экспозиция уточняется между проходами.
+          </Typography>
           {!!live?.measurements.length && (
             <Box sx={{ display: 'grid', gridTemplateColumns: 'auto repeat(4, minmax(0, 1fr))', columnGap: 2, rowGap: 0.5 }}>
               <Typography variant="caption" color="text.secondary">Замер</Typography>
               <Typography variant="caption" color="text.secondary">Экспозиция</Typography>
-              <Typography variant="caption" color="text.secondary">p99.9</Typography>
+              <Typography variant="caption" color="text.secondary">p99,9</Typography>
               <Typography variant="caption" color="text.secondary">Пересвет</Typography>
               <Typography variant="caption" color="text.secondary">Итог</Typography>
               {live.measurements.map((item) => {
@@ -265,73 +267,16 @@ export function AutoSetupPanel({
                       {item.probe === 'sweep' && item.stage_to != null ? ` → ${item.stage_to}` : ''}
                     </Typography>
                     <Typography variant="body2">{(item.exposure_us / 1000).toFixed(2)} мс</Typography>
-                    <Typography variant="body2">{(level * 100).toFixed(1)}%</Typography>
-                    <Typography variant="body2">{(item.saturated_fraction * 100).toFixed(3)}%</Typography>
+                    <Typography variant="body2">{(level * 100).toFixed(1)} %</Typography>
+                    <Typography variant="body2">{(item.saturated_fraction * 100).toFixed(3)} %</Typography>
                     <Typography variant="body2">{VERDICT_LABELS[item.verdict]}</Typography>
                   </Box>
                 )
               })}
             </Box>
           )}
-
-          {plan && (
-            <Stack spacing={1.5}>
-              <Box sx={{ display: 'grid', gridTemplateColumns: '200px 1fr', gap: 0.5 }}>
-                <Typography color="text.secondary">Экспозиция</Typography>
-                <Typography>{(plan.exposure_us / 1000).toFixed(3)} мс</Typography>
-                <Typography color="text.secondary">Усиление</Typography>
-                <Typography>{plan.gain_db.toFixed(1)} дБ</Typography>
-                <Typography color="text.secondary">Частота кадров</Typography>
-                <Typography>{plan.fps} fps (ограничение: {LIMIT_LABELS[plan.limiting_factor] ?? plan.limiting_factor})</Typography>
-                {plan.stage_speed != null && (
-                  <>
-                    <Typography color="text.secondary">Скорость слайдера</Typography>
-                    <Typography>{plan.stage_speed} ед./с</Typography>
-                  </>
-                )}
-                {plan.expected_duration_s != null && (
-                  <>
-                    <Typography color="text.secondary">Длительность прохода</Typography>
-                    <Typography>{plan.expected_duration_s.toFixed(2)} с</Typography>
-                  </>
-                )}
-                {plan.expected_lines != null && (
-                  <>
-                    <Typography color="text.secondary">Строк</Typography>
-                    <Typography>
-                      {plan.expected_lines}
-                      {plan.units_per_line != null ? ` (шаг ${plan.units_per_line.toFixed(2)} ед.)` : ''}
-                    </Typography>
-                  </>
-                )}
-                <Typography color="text.secondary">Ожидаемый уровень p99.9</Typography>
-                <Typography>{(plan.predicted_level * 100).toFixed(0)}% диапазона</Typography>
-                <Typography color="text.secondary">Формат</Typography>
-                <Typography>{plan.pixel_format === 'mono16' ? '16 бит (без потерь)' : '8 бит (MJPEG, с потерями)'}</Typography>
-                <Typography color="text.secondary">Замер света</Typography>
-                <Typography>
-                  {plan.metering_range_nm && plan.metering_rows
-                    ? `только спектр ${plan.metering_range_nm[0].toFixed(0)}–${plan.metering_range_nm[1].toFixed(0)} нм (строки кадра ${plan.metering_rows[0]}–${plan.metering_rows[1]})`
-                    : 'весь кадр'}
-                </Typography>
-              </Box>
-              {plan.warnings.map((warning) => (
-                <Alert key={warning} severity="warning">{warning}</Alert>
-              ))}
-              {autoApplied && !live?.scan_id && (
-                <Typography variant="caption" color="text.secondary">Применено к съёмке (панель «Съёмка» справа).</Typography>
-              )}
-              {!autoApplied && !live?.scan_id && (
-                <Box>
-                  <Button variant="outlined" onClick={() => onApply(plan)} disabled={disabled}>
-                    Применить к съёмке
-                  </Button>
-                </Box>
-              )}
-            </Stack>
-          )}
         </Stack>
-      </CardContent>
-    </Card>
+      </Disclosure>
+    </Stack>
   )
 }

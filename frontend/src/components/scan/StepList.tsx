@@ -1,6 +1,7 @@
 import { Box, Typography } from '@mui/material'
 import { keyframes } from '@mui/material/styles'
 import { MONO_FONT } from '../../theme'
+import { PHASES } from '../../utils/scanSteps'
 import type { StepId, StepInfo, StepState } from '../../utils/scanSteps'
 
 const spin = keyframes`to { transform: rotate(360deg); }`
@@ -11,6 +12,15 @@ function StepIcon({ state }: { state: StepState }) {
       <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden style={{ flex: 'none' }}>
         <circle cx="8" cy="8" r="7" fill="#1d4d38" />
         <path d="M5 8.2l2 2 4-4.4" fill="none" stroke="#3fcf8e" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    )
+  }
+  if (state === 'past') {
+    // Taken as given from earlier in the session: an outlined check, not a filled one.
+    return (
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden style={{ flex: 'none' }}>
+        <circle cx="8" cy="8" r="6.5" fill="none" stroke="#2c6b4f" strokeWidth="1.5" />
+        <path d="M5.2 8.2l1.9 1.9 3.8-4.2" fill="none" stroke="#3fcf8e" strokeOpacity="0.75" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     )
   }
@@ -37,13 +47,36 @@ function StepIcon({ state }: { state: StepState }) {
   )
 }
 
-const STATE_NAMES: Record<StepState, string> = { done: 'готово', active: 'выполняется', warn: 'требует внимания', todo: 'не начато' }
+const STATE_NAMES: Record<StepState, string> = {
+  done: 'готово', past: 'принято ранее, не проверялось заново', active: 'выполняется', warn: 'требует внимания', todo: 'не начато',
+}
 
-/** The scan steps in the sidebar (placed there through ShellSlot "sidebar"). */
+/**
+ * The scan steps in the sidebar (placed there through ShellSlot "sidebar"),
+ * under three phase headings: Подготовка, Съёмка, Результат.
+ */
 export function StepList({ steps, selected, onSelect }: { steps: StepInfo[]; selected: StepId; onSelect: (id: StepId) => void }) {
   return (
-    <Box component="ol" aria-label="Шаги сканирования" sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}>
-      {steps.map((step, index) => {
+    <Box role="group" aria-label="Шаги сканирования" sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+      {PHASES.map((phase) => (
+        <Box key={phase.title} component="section" aria-label={phase.title}>
+          <Typography component="h3" sx={{ pl: 1.75, pt: 0.5, pb: 0.25, fontSize: 11, fontWeight: 500, letterSpacing: '0.04em',
+            textTransform: 'uppercase', color: 'text.secondary', opacity: 0.8 }}>
+            {phase.title}
+          </Typography>
+          <StepItems steps={steps} ids={phase.steps} selected={selected} onSelect={onSelect} />
+        </Box>
+      ))}
+    </Box>
+  )
+}
+
+function StepItems({ steps, ids, selected, onSelect }: { steps: StepInfo[]; ids: StepId[]; selected: StepId; onSelect: (id: StepId) => void }) {
+  return (
+    <Box component="ol" start={steps.findIndex((item) => item.id === ids[0]) + 1}
+      sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}>
+      {steps.filter((item) => ids.includes(item.id)).map((step) => {
+        const index = steps.indexOf(step)
         const current = step.id === selected
         return (
           <li key={step.id}>

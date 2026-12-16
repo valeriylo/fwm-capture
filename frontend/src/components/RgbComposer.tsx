@@ -1,4 +1,4 @@
-import { Alert, Box, Button, Chip, LinearProgress, Slider, Stack, TextField, Typography } from '@mui/material'
+import { Alert, Button, MenuItem, Select, Slider, Stack, TextField, Typography } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api } from '../api/client'
@@ -23,13 +23,15 @@ const CHANNELS = [
  * use a fixed scale (reflectance 1 = white), raw cubes a per-channel white
  * patch. "Яркость" multiplies before the sRGB curve.
  *
- * ``renderImage`` (milestone 5) lets the review screen draw the image itself,
- * with its PTFE band and probe points over it; by default the composer shows
- * the image with a PNG download.
+ * ``renderImage`` (milestone 5) draws the image itself, with its PTFE band and
+ * probe points over it. The controls are one toolbar row: preset, brightness
+ * and, for wavelength presets, the window.
  */
-export function RgbComposer({ info, renderImage }: {
+export function RgbComposer({ info, renderImage, leading }: {
   info: HsiInfo
-  renderImage?: (imageUrl: string | null, loading: boolean) => ReactNode
+  renderImage: (imageUrl: string | null, loading: boolean) => ReactNode
+  /** Put first in the toolbar row (the colour / band switch). */
+  leading?: ReactNode
 }) {
   const [choice, setChoice] = useSessionState<Choice>('viewer', 'rgbChoice', 'natural')
   const [custom, setCustom] = useSessionState<[number, number, number]>('viewer', 'rgbCustomNm', [640, 550, 460])
@@ -98,38 +100,47 @@ export function RgbComposer({ info, renderImage }: {
   const usesWavelengths = choice === 'custom' || preset?.mode === 'wavelengths'
   const shownNm = choice === 'custom' ? custom : preset?.wavelengths_nm ?? null
 
+  const description = choice === 'simplified'
+    ? 'Старый предпросмотр CSBS: 500 / 550 / 650 нм в порядке R / G / B и растяжка по минимуму и максимуму. Для сравнения со старыми снимками.'
+    : choice === 'custom'
+      ? 'Каждый канал — среднее каналов куба в окне вокруг выбранной длины волны.'
+      : preset?.description
+
   return (
-    <Stack spacing={2}>
-      <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
-        {options.map((option) => (
-          <Chip
-            key={option.id}
-            label={option.label}
-            color={choice === option.id ? 'primary' : 'default'}
-            variant={choice === option.id ? 'filled' : 'outlined'}
-            onClick={() => setChoice(option.id)}
-          />
-        ))}
+    <Stack spacing={1.5}>
+      {/* One toolbar row: what is shown, how it is coloured, how bright. */}
+      <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
+        {leading}
+        <Select size="small" value={options.some((option) => option.id === choice) ? choice : ''} displayEmpty
+          onChange={(event) => setChoice(event.target.value)} sx={{ minWidth: 210, height: 40 }}
+          inputProps={{ 'aria-label': 'Синтез цвета' }}>
+          {options.map((option) => <MenuItem key={option.id} value={option.id}>{option.label}</MenuItem>)}
+        </Select>
+        {choice !== 'simplified' && (
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 220, flex: '0 1 280px' }}>
+            <Typography variant="body2" color="text.secondary" sx={{ flex: 'none' }} id="rgb-brightness">Яркость</Typography>
+            <Slider size="small" min={-2} max={2} step={0.05} value={Math.log2(brightness)}
+              onChange={(_event, value) => setBrightness(Number((2 ** (value as number)).toFixed(3)))}
+              scale={(value) => 2 ** value} valueLabelDisplay="auto" valueLabelFormat={(value) => `×${value.toFixed(2)}`}
+              aria-labelledby="rgb-brightness" />
+            <Button size="small" onClick={() => setBrightness(1)} disabled={brightness === 1}
+              sx={{ minWidth: 0, flex: 'none', fontVariantNumeric: 'tabular-nums' }} aria-label="Сбросить яркость">
+              ×{brightness.toFixed(2)}
+            </Button>
+          </Stack>
+        )}
+        {usesWavelengths && (
+          <TextField size="small" type="number" label="Окно, нм" value={windowNm} sx={{ width: 96 }}
+            onChange={(event) => setWindowNm(Math.max(0, Math.min(100, Number(event.target.value))))} />
+        )}
       </Stack>
 
-      <Typography variant="body2" color="text.secondary">
-        {choice === 'simplified'
-          ? 'Старый предпросмотр CSBS: каналы 500 / 550 / 650 нм в порядке R / G / B (красный и синий переставлены) и одна растяжка по минимуму и максимуму. Оставлен для сравнения со старыми снимками.'
-          : choice === 'custom'
-            ? 'Каждый канал — среднее каналов куба в окне вокруг выбранной длины волны.'
-            : preset?.description}
-      </Typography>
-
       {choice === 'custom' && (
-        <Stack spacing={1}>
+        <Stack spacing={0.5} sx={{ maxWidth: 520 }}>
           {CHANNELS.map((channel, index) => (
             <Stack key={channel.label} direction="row" spacing={2} sx={{ alignItems: 'center' }}>
-              <Typography sx={{ width: 20, color: channel.color, fontWeight: 600 }}>{channel.label}</Typography>
-              <Slider
-                min={Math.ceil(range[0])}
-                max={Math.floor(range[1])}
-                step={1}
-                value={custom[index]}
+              <Typography sx={{ width: 16, color: channel.color, fontWeight: 600 }}>{channel.label}</Typography>
+              <Slider size="small" min={Math.ceil(range[0])} max={Math.floor(range[1])} step={1} value={custom[index]}
                 onChange={(_event, value) =>
                   setCustom((previous) => {
                     const next: [number, number, number] = [...previous]
@@ -137,71 +148,23 @@ export function RgbComposer({ info, renderImage }: {
                     return next
                   })
                 }
-                valueLabelDisplay="auto"
-                valueLabelFormat={(value) => `${value} нм`}
-                sx={{ color: channel.color }}
-                aria-label={`${channel.label}, нм`}
-              />
-              <Typography sx={{ width: 64, textAlign: 'right' }}>{custom[index]} нм</Typography>
+                sx={{ color: channel.color }} aria-label={`${channel.label}, нм`} />
+              <Typography variant="body2" sx={{ width: 56, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{custom[index]} нм</Typography>
             </Stack>
           ))}
         </Stack>
       )}
 
-      {choice !== 'simplified' && (
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ alignItems: { sm: 'center' } }}>
-          <Typography sx={{ minWidth: 120 }}>Яркость ×{brightness.toFixed(2)}</Typography>
-          <Slider
-            min={-2}
-            max={2}
-            step={0.05}
-            value={Math.log2(brightness)}
-            onChange={(_event, value) => setBrightness(Number((2 ** (value as number)).toFixed(3)))}
-            scale={(value) => 2 ** value}
-            valueLabelDisplay="auto"
-            valueLabelFormat={(value) => `×${value.toFixed(2)}`}
-            aria-label="Яркость"
-            sx={{ maxWidth: 320 }}
-          />
-          <Button size="small" onClick={() => setBrightness(1)} disabled={brightness === 1}>
-            ×1
-          </Button>
-          {usesWavelengths && (
-            <TextField
-              size="small"
-              type="number"
-              label="Окно, нм"
-              value={windowNm}
-              onChange={(event) => setWindowNm(Math.max(0, Math.min(100, Number(event.target.value))))}
-              sx={{ width: 110 }}
-            />
-          )}
-        </Stack>
+      {(description || shownNm) && (
+        <Typography variant="caption" color="text.secondary" sx={{ maxWidth: 720 }}>
+          {description}
+          {shownNm && choice !== 'simplified' && choice !== 'custom' ? ` R ${shownNm[0]} · G ${shownNm[1]} · B ${shownNm[2]} нм.` : ''}
+          {choice !== 'simplified' && !reflectance ? ' Без отражения: белый — 99,5-й процентиль каждого канала.' : ''}
+        </Typography>
       )}
 
-      <Typography variant="caption" color="text.secondary" sx={{ display: renderImage ? 'none' : undefined }}>
-        {choice === 'simplified'
-          ? ''
-          : reflectance
-            ? 'Куб отражения: шкала фиксированная — отражение 1.0 (PTFE) белое, один и тот же объект одинаков на всех сканах.'
-            : 'Куб без отражения: белым становится 99.5-й процентиль каждого канала (баланс по самому светлому).'}
-        {shownNm && choice !== 'simplified' ? ` R ${shownNm[0]} · G ${shownNm[1]} · B ${shownNm[2]} нм, окно ${windowNm} нм.` : ''}
-      </Typography>
-
-      {loading && !renderImage && <LinearProgress />}
       {error && <Alert severity="error">{error}</Alert>}
-      {renderImage ? renderImage(imageUrl, loading) : imageUrl && (
-        <Stack spacing={1}>
-          <Box sx={{ bgcolor: '#111', borderRadius: 2, p: 1, textAlign: 'center', opacity: loading ? 0.6 : 1 }}>
-            <img src={imageUrl} alt={`Цветосинтез ${info.hsi_id}`} style={{ maxWidth: '100%', maxHeight: 560 }} />
-          </Box>
-          <Box>
-            <Button size="small" variant="outlined" href={imageUrl} download={`${info.hsi_id}_${choice}.png`}>
-              Скачать PNG
-            </Button>
-          </Box>
-        </Stack>
-      )}
+      {renderImage(imageUrl, loading)}
     </Stack>
   )
 }
