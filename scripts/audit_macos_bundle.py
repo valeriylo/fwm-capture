@@ -1,17 +1,28 @@
 """Reject application bundles with unresolved external native dependencies."""
 import argparse
+import plistlib
 import subprocess
 from pathlib import Path
 
 from macholib.MachO import MachO
-from macholib.mach_o import LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB, LC_REEXPORT_DYLIB, LC_RPATH
+from macholib.mach_o import (
+    LC_BUILD_VERSION, LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB, LC_REEXPORT_DYLIB,
+    LC_RPATH, LC_VERSION_MIN_MACOSX,
+)
 
+CPU_TYPE_ARM64 = 0x0100000C
 parser = argparse.ArgumentParser()
 parser.add_argument("app", type=Path)
 parser.add_argument("--fix-rpaths", action="store_true")
 args = parser.parse_args()
 root = args.app.resolve()
 failures = []
+info = plistlib.loads((root / "Contents/Info.plist").read_bytes())
+for key in ("NSCameraUsageDescription", "NSBluetoothAlwaysUsageDescription"):
+    if not info.get(key):
+        failures.append(f"Missing {key} in Info.plist")
+target = tuple(map(int, info["LSMinimumSystemVersion"].split(".")))
+target = target + (0,) * (3 - len(target))
 count = 0
 modified = False
 if args.fix_rpaths:
@@ -45,8 +56,18 @@ for path in root.rglob("*"):
         continue
     count += 1
     obsolete_rpaths = set()
-    for header in MachO(str(path)).headers:
-        for command, _, data in header.commands:
+    headers = MachO(str(path)).headers
+    # Check the actual arm64 deployment target. The build SDK may be much newer.
+    if not any(header.header.cputype == CPU_TYPE_ARM64 for header in headers):
+        failures.append(f"{path.relative_to(root)}: missing arm64 slice")
+    for header in headers:
+        for command, detail, data in header.commands:
+            if header.header.cputype == CPU_TYPE_ARM64 and command.cmd in (LC_BUILD_VERSION, LC_VERSION_MIN_MACOSX):
+                value = detail.minos if command.cmd == LC_BUILD_VERSION else detail.version
+                minimum = (value >> 16, (value >> 8) & 255, value & 255)
+                if minimum > target:
+                    required = ".".join(map(str, minimum))
+                    failures.append(f"{path.relative_to(root)}: requires macOS {required} (target {target})")
             if command.cmd not in {LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB, LC_REEXPORT_DYLIB, LC_RPATH}:
                 continue
             name = data.split(b"\0", 1)[0].decode()
@@ -69,7 +90,7 @@ for path in root.rglob("*"):
         subprocess.run(["codesign", "--force", "--sign", "-", str(path)], check=True)
         modified = True
 if failures:
-    raise SystemExit("External/missing native dependencies:\n" + "\n".join(failures))
+    raise SystemExit("macOS bundle audit failed:\n" + "\n".join(failures))
 if modified:
     subprocess.run(["codesign", "--force", "--sign", "-", str(root)], check=True)
 subprocess.run(["codesign", "--verify", "--deep", "--strict", str(root)], check=True)

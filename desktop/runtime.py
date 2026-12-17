@@ -171,6 +171,36 @@ class DesktopRequestGuard:
         await self.app(scope, receive, send)
 
 
+def _listen_loopback(port: int) -> tuple[socket.socket, str]:
+    # Some macOS routing configurations let us bind 127.0.0.1 but prevent
+    # WebKit from reaching it. Probe the real listener before opening the UI.
+    hosts = ("127.0.0.1", "::1") if sys.platform == "darwin" else ("127.0.0.1",)
+    for host in hosts:
+        family = socket.AF_INET6 if host == "::1" else socket.AF_INET
+        listener = socket.socket(family, socket.SOCK_STREAM)
+        try:
+            try:
+                listener.bind((host, port))
+            except OSError:
+                if not port:
+                    raise
+                listener.bind((host, 0))
+            listener.listen(128)
+            bound_port = listener.getsockname()[1]
+            if sys.platform == "darwin":
+                listener.settimeout(1)
+                with socket.create_connection((host, bound_port), timeout=1):
+                    listener.accept()[0].close()
+                listener.setblocking(True)
+            authority = f"[{host}]" if family == socket.AF_INET6 else host
+            return listener, f"http://{authority}:{bound_port}"
+        except OSError as exc:
+            listener.close()
+            if host == hosts[-1]:
+                raise
+            logging.warning("Cannot reach %s (%s), trying IPv6 loopback", host, exc)
+
+
 class LocalServer:
     def __init__(self, *, development: bool = False):
         # Import services only after setting the writable data directory.
@@ -179,7 +209,6 @@ class LocalServer:
         from shared.paths import DATA_DIR
 
         self.app = create_app()
-        self.socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         port_file = DATA_DIR / ".desktop-port"
         try:
             port = int(port_file.read_text(encoding="utf-8"))
@@ -187,20 +216,13 @@ class LocalServer:
                 port = 0
         except (OSError, ValueError):
             port = 0
-        try:
-            self.socket.bind(("127.0.0.1", port))
-        except OSError:
-            if not port:
-                raise
-            self.socket.bind(("127.0.0.1", 0))
-        self.socket.listen(128)
-        self.url = f"http://127.0.0.1:{self.socket.getsockname()[1]}"
+        self.socket, self.url = _listen_loopback(port)
         port_file.write_text(str(self.socket.getsockname()[1]), encoding="utf-8")
         self.app.add_middleware(DesktopRequestGuard, origin=self.url,
                                 frontend_origin="http://127.0.0.1:5173" if development else None)
         self.loop = asyncio.new_event_loop()
         self.server = uvicorn.Server(uvicorn.Config(
-            self.app, host="127.0.0.1", loop="asyncio", http="h11",
+            self.app, host=self.socket.getsockname()[0], loop="asyncio", http="h11",
             ws="websockets", log_config=None, access_log=False,
         ))
         self.thread = threading.Thread(target=self._run, name="csbs-api")

@@ -127,6 +127,36 @@ def test_shutdown_waits_for_build_output(tmp_path):
     assert (tmp_path / "hsi" / "scan.tiff").is_file()
 
 
+@pytest.mark.parametrize("platform,ipv4_broken", [
+    ("darwin", False), ("darwin", True), ("win32", False),
+])
+def test_desktop_listener_uses_only_reachable_loopback(monkeypatch, platform, ipv4_broken):
+    from unittest.mock import MagicMock, call
+    from desktop import runtime
+
+    ipv4, ipv6 = MagicMock(), MagicMock()
+    ipv4.getsockname.return_value = ("127.0.0.1", 54321)
+    ipv6.getsockname.return_value = ("::1", 54321, 0, 0)
+    factory = MagicMock(side_effect=[ipv4, ipv6])
+    probe = MagicMock(side_effect=[OSError("unreachable"), MagicMock()]) if ipv4_broken else MagicMock()
+    monkeypatch.setattr(runtime.sys, "platform", platform)
+    monkeypatch.setattr(runtime.socket, "socket", factory)
+    monkeypatch.setattr(runtime.socket, "create_connection", probe)
+    listener, url = runtime._listen_loopback(54321)
+    ipv4.bind.assert_called_once_with(("127.0.0.1", 54321))
+    if ipv4_broken:
+        ipv4.close.assert_called_once()
+        ipv6.bind.assert_called_once_with(("::1", 54321))
+        assert listener is ipv6 and url == "http://[::1]:54321"
+        assert probe.call_args_list == [call(("127.0.0.1", 54321), timeout=1), call(("::1", 54321), timeout=1)]
+    else:
+        assert listener is ipv4 and url == "http://127.0.0.1:54321"
+        assert probe.call_count == (1 if platform == "darwin" else 0)
+        ipv6.bind.assert_not_called()
+    if platform == "darwin":
+        listener.setblocking.assert_called_once_with(True)
+
+
 @pytest.mark.parametrize("scope_type,host,origin,allowed", [
     ("http", b"127.0.0.1:12345", None, True),
     ("http", b"127.0.0.1:12345", b"http://127.0.0.1:12345", True),

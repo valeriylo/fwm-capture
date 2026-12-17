@@ -77,15 +77,16 @@ a free recording name, with a collision check before recording starts.
 
 ## macOS desktop application
 
-An offline **CSBS.app** can be built for **Apple Silicon, macOS 26+**:
+Build the standalone **CSBS.app** on **Apple Silicon, macOS 15 or later**.
 
 ```bash
 ./scripts/build_macos.sh
 ```
 
 Outputs: `dist/macos/CSBS.app` and `dist/macos/CSBS-macOS-arm64.zip`.
-The current macOS release is in `dist/macos-0.3.21/` (version 0.3.21, build 24).
-The app includes Python, the built React UI, HSI libraries, Aravis and FFmpeg.
+Set `CSBS_DIST_DIR=dist/macos-0.4.2` for a versioned output folder.
+The app includes Python, the built React UI, HSI libraries, Aravis, the
+CoreBluetooth backend for YC Onion and FFmpeg.
 User data is stored separately in `~/Library/Application Support/CSBS/`.
 See [macOS app installation and verification](docs/MACOS_APP.md) for build
 prerequisites, signing limitations and runtime checks.
