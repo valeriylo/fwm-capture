@@ -67,7 +67,7 @@ PRESETS: tuple[RgbPreset, ...] = (
         "natural",
         "Естественный цвет",
         "natural",
-        description="Цвет, как его видит глаз: спектр 400–780 нм через кривые CIE 1931. PTFE — белый.",
+        description="Цвет по спектру 400–780 нм и кривым CIE 1931.",
     ),
     RgbPreset(
         "rgb",

@@ -19,13 +19,13 @@ const ORDER: StepId[] = ['hardware', 'scene', 'range', 'focus', 'autosetup', 'da
 /** What each step is for (StepFrame "purpose"). */
 const PURPOSE: Record<StepId, string> = {
   hardware: 'Камера по USB, слайдер по Bluetooth. Устройства с прошлого раза подключаются одной кнопкой.',
-  scene: 'Объекты и полоса PTFE под щелью.',
-  range: 'Начало и конец прохода. Слайдер ездит только между A и B.',
+  scene: 'Расположите образцы и белый эталон в пределах прохода.',
+  range: 'Задайте начало и конец прохода. При ручном перемещении следите за краями рельса.',
   focus: 'Резкость и диафрагма по живому превью.',
-  autosetup: 'Замер света на проходе A ↔ B. Экспозиция, усиление, частота кадров и скорость слайдера подбираются сами.',
+  autosetup: 'По замеру света программа согласует экспозицию, усиление, частоту кадров и скорость каретки.',
   dark: 'Сигнал сенсора без света. Один на сессию, вычитается из каждого скана с теми же настройками.',
-  scan: 'Проход A → B с записью.',
-  build: 'Быстрый просмотр, строки PTFE и куб отражения.',
+  scan: 'Сначала камера начнёт запись, затем слайдер автоматически пройдёт от A до B.',
+  build: 'Выделите белый эталон для оценки коэффициента спектральной яркости (КСЯ).',
   view: 'Цвет, спектры в точках и проверка каждого этапа.',
 }
 
@@ -59,7 +59,7 @@ export function ScanPage() {
     requestAnimationFrame(() => document.querySelector<HTMLElement>('main h2')?.focus())
   }
 
-  // A scan that starts (also from auto-setup's «Сразу запустить скан») opens its step.
+  // A scan that starts opens its step.
   const shownScan = useRef<string | null>(null)
   useEffect(() => {
     const id = flow.scanOpen ? flow.scan?.scan_id ?? null : null
@@ -72,8 +72,8 @@ export function ScanPage() {
   const index = ORDER.indexOf(current)
   const next = ORDER[index + 1]
   const stepInfo = flow.steps[index]
-  // Restored A/B are «past» but must be checked first: no «Дальше» until they are set again.
-  const nextReady = stepInfo.state === 'done' || (stepInfo.state === 'past' && current !== 'range')
+  // Restored points need confirmation before proceeding.
+  const nextReady = stepInfo.state === 'done' || stepInfo.state === 'past'
   // Stop is available for the whole scan, moving to A included; a pending
   // slider decision has its own buttons in step 7.
   const canStop = flow.scanOpen && flow.scan?.state !== 'stage_unavailable' && flow.scan?.state !== 'pending'
@@ -100,7 +100,7 @@ export function ScanPage() {
       </ShellSlot>
       <ShellSlot slot="header">
         <Typography color="text.secondary">/</Typography>
-        <Typography noWrap sx={{ fontSize: 14, fontWeight: 600, minWidth: 0, flexShrink: 0 }}>
+        <Typography noWrap sx={{ fontSize: 14, fontWeight: 600, minWidth: 0, flexShrink: 1 }}>
           {flow.session ? sessionTitle(flow.session.created_at) : 'Нет сессии'}
         </Typography>
         {!flow.cameraConnected && flow.session && (
@@ -115,6 +115,10 @@ export function ScanPage() {
           sx={{ color: 'text.secondary', display: { xs: 'none', sm: 'inline-flex' } }}>
           Новая сессия
         </Button>
+        {flow.autoSetupRunning && flow.setupId && (
+          <Button size="small" color="error" variant="contained" onClick={() => flow.cancelSetup.mutate()}
+            disabled={flow.cancelSetup.isPending}>Стоп</Button>
+        )}
         {canStop && (
           <Button size="small" variant="contained" color="error" onClick={() => flow.stopScan.mutate()} disabled={flow.stopScan.isPending}>
             {flow.stopScan.isPending ? 'Останавливаю…' : 'Стоп скана'}
@@ -132,11 +136,11 @@ export function ScanPage() {
           <Box sx={{ display: current === 'autosetup' ? 'block' : 'none' }}>
             <StepFrame index={ORDER.indexOf('autosetup') + 1} title={flow.steps[4].title} purpose={PURPOSE.autosetup} next="dark"
               nextReady={flow.steps[4].state === 'done'} onNext={goTo}>
-              <AutoSetupStep flow={flow} hw={hw} />
+              <AutoSetupStep key={flow.session?.session_id} flow={flow} />
             </StepFrame>
           </Box>
           {current !== 'autosetup' && (
-            <StepFrame index={index + 1} title={stepInfo.title} purpose={PURPOSE[current]} next={next} nextReady={nextReady} onNext={goTo}>
+            <StepFrame index={index + 1} title={stepInfo.title} purpose={current === 'scan' && !flow.automated ? 'Запись без автоматического движения.' : PURPOSE[current]} next={next} nextReady={nextReady} onNext={goTo}>
               {content[current]}
             </StepFrame>
           )}

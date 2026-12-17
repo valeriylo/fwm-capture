@@ -14,12 +14,12 @@ function load(relative) {
   const source = fs.readFileSync(path.join(root, relative), 'utf8')
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   const module = { exports: {} }
-  vm.runInNewContext(compiled, { module, exports: module.exports, Math, Number })
+  vm.runInNewContext(compiled, { module, exports: module.exports, Math, Number, btoa })
   return module.exports
 }
 
 // --- probe mapping -----------------------------------------------------------
-const { pickPixel, pixelCentrePercent, lineBandPercent } = load('frontend/src/utils/cubeGeometry.ts')
+const { pickPixel, pixelCentrePercent, lineBandPercent, rotatePoint, unrotatePoint, rasterStyle } = load('frontend/src/utils/cubeGeometry.ts')
 const samples = 1024
 const lines = 1461
 // The review's reproduction at 960 × 640: the painted image is 313.98 px wide at
@@ -45,6 +45,41 @@ for (const [x, y] of [[0, 0], [508, 728], [1023, 1460]]) {
 }
 const band = lineBandPercent(285, 557, 1000)
 assert.ok(Math.abs(band.top - 28.5) < 1e-9 && Math.abs(band.height - 27.2) < 1e-9)
+// The view rotates, the source coordinates and the spectrum request do not.
+for (const [angle, corner] of [[0, [0, 0]], [90, [0, 1460]], [180, [1023, 1460]], [270, [1023, 0]]]) {
+  const rect = angle % 180 ? { ...image, width: image.height, height: image.width } : image
+  assert.deepEqual(plain(pickPixel(rect.left, rect.top, rect, samples, lines, angle)), { x: corner[0], y: corner[1] })
+  assert.equal(pickPixel(rect.left + rect.width, rect.top, rect, samples, lines, angle), null)
+  for (const [x, y] of [[0, 0], [23, 577], [1023, 1460]]) {
+    const centre = pixelCentrePercent(x, y, samples, lines, angle)
+    const back = pickPixel(rect.left + centre.left / 100 * rect.width, rect.top + centre.top / 100 * rect.height, rect, samples, lines, angle)
+    assert.deepEqual(plain(back), { x, y })
+  }
+  const point = rotatePoint(0.625, 0.25, angle)
+  assert.deepEqual(plain(unrotatePoint(point.x, point.y, angle)), { x: 0.625, y: 0.25 })
+}
+assert.deepEqual(plain(lineBandPercent(0, 25, 100, 90)), { left: 75, top: 0, width: 25, height: 100 })
+assert.deepEqual(plain(lineBandPercent(0, 25, 100, 270)), { left: 0, top: 0, width: 25, height: 100 })
+assert.equal(rasterStyle(90, 500, 1000).width, '50%')
+assert.equal(rasterStyle(90, 500, 1000).height, '200%')
+
+// --- white reference: drags, threshold, packed pixels, missing support ----------
+const { dragRectangle, selectWhite, encodeSelection } = load('frontend/src/utils/whiteSelection.ts')
+const roi = dragRectangle({ x: 4, y: 3 }, { x: 1, y: 1 })
+assert.deepEqual(plain(roi), { x: 1, y: 1, width: 4, height: 3 })
+const preview = { width: 5, data: new Uint8Array([
+  255, 255, 255, 255, 255,
+  255, 100, 120, 180, 0,
+  255, 101, 0, 190, 0,
+  255, 99, 150, 0, 255,
+].flatMap(v => [v, v, v, 255])) }
+const selected = selectWhite(preview, roi, 100, 2)
+assert.equal(selected.count, 7)
+assert.equal(selected.supported, 3)
+assert.deepEqual(plain(selected.contiguous), { x: 1, y: 1, width: 3, height: 3 })
+assert.deepEqual([...Buffer.from(encodeSelection(selected.bits), 'base64')], [0b11101010, 0b01010000])
+assert.equal(selectWhite(preview, roi, 0, 2).supported, 4)
+assert.equal(selectWhite(preview, roi, 255, 2).contiguous, null)
 
 // --- export size ---------------------------------------------------------------
 const { archiveSize, formatBytes } = load('frontend/src/utils/exportSize.ts')

@@ -22,8 +22,8 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from services.hsi.quality import ptfe_profile
-from shared.schemas.hsi import HsiInfo, HsiReview, RawClipping, ReviewFact, ReviewSection, ReviewState
+from services.hsi.quality import ptfe_profile, white_mask
+from shared.schemas.hsi import HsiInfo, HsiReview, RawClipping, ReviewFact, ReviewSection, ReviewState, WhiteRoi
 from tis_camera.build_metadata import build_metadata_path_for_source
 
 # Clipped positions up to this share are treated as glints (warning); above it
@@ -81,8 +81,11 @@ def build_review(
     acquisition = metadata.get("acquisition") or {}
     scale = info.reflectance_scale_factor
 
-    runs = _white_runs(processing, params)
-    profile = ptfe_profile(cube.data, runs, info.wavelengths_nm, scale) if scale and runs else None
+    reference = (processing.get("white") or {}).get("roi") or params.get("white_roi")
+    roi = WhiteRoi.model_validate(reference) if reference else None
+    mask = white_mask(roi) if roi else None
+    runs = [[roi.y, roi.y + roi.height]] if roi else _white_runs(processing, params)
+    profile = ptfe_profile(cube.data, runs, info.wavelengths_nm, scale, mask) if scale and runs else None
 
     sections = [
         _cube_section(info, path, processing, job),
@@ -95,7 +98,8 @@ def build_review(
     return HsiReview(
         hsi=info,
         sections=sections,
-        ptfe_lines=runs,
+        white_roi=roi,
+        ptfe_lines=runs if mask is None else None,
         ptfe_spectrum=profile["spectrum"] if profile else None,
         ptfe_window_nm=profile.get("window_nm") if profile else None,
         session_id=acquisition.get("session_id"),
@@ -177,7 +181,7 @@ def _cube_section(info: HsiInfo, path: Path, processing: dict, job: dict | None)
     files = [path, *([Path(info.hdr_path)] if info.hdr_path else [])]
     size = sum(item.stat().st_size for item in files if item.is_file())
     built = _parse_time(processing.get("built_at") or (job or {}).get("updated_at"))
-    data = "отражение × 10 000" if info.reflectance_scale_factor else "отсчёты"
+    data = "КСЯ × 10 000" if info.reflectance_scale_factor else "отсчёты"
     facts = [
         ReviewFact(label="Строк × точек", value=f"{info.height} × {info.width}"),
         ReviewFact(label="Каналов", value=str(info.bands)),
@@ -366,21 +370,30 @@ def _dark_section(processing, params, result, capture, acquisition, session, met
 
 
 def _white_section(scale, processing, params, result, runs, profile) -> ReviewSection:
-    title = "Белый эталон (PTFE)"
+    title = "Белый эталон"
     if not scale:
         return ReviewSection(id="white", title=title, state="warn", value="нет: значения в отсчётах",
-                             detail="Соберите куб с полосой PTFE в скане, чтобы получить отражение.")
+                             detail="Для оценки КСЯ выделите область белого эталона при сборке.")
     white = processing.get("white") or {}
     panel = white.get("panel_reflectance") or params.get("white_reflectance") or 0.99
     facts = []
     lines = white.get("lines") or result.get("white_reference_lines")
-    if runs:
+    roi = white.get("roi") or params.get("white_roi")
+    if roi:
+        facts.append(ReviewFact(label="Область эталона", value=f"{roi['width']} × {roi['height']} пикс. "
+                                f"от ({roi['x']}, {roi['y']})"))
+        original = white.get("original_samples")
+        if original and original != roi["width"]:
+            facts.append(ReviewFact(label="Ширина куба", value=f"{roi['width']} из {original} точек по щели"))
+        if roi.get("threshold"):
+            facts.append(ReviewFact(label="Порог яркости", value=f"{roi['threshold']} из 255"))
+    elif runs:
         spans = ", ".join(f"{a}–{b - 1}" for a, b in runs[:3]) + (" …" if len(runs) > 3 else "")
         facts.append(ReviewFact(label="Строки", value=f"{spans} ({lines or sum(b - a for a, b in runs)})"))
     reference_path = white.get("path") or params.get("white_reference_path")
     if reference_path:
-        facts.append(ReviewFact(label="Запись PTFE", value=Path(reference_path).name))
-    facts.append(ReviewFact(label="Панель", value=_number(panel, 2)))
+        facts.append(ReviewFact(label="Запись эталона", value=Path(reference_path).name))
+    facts.append(ReviewFact(label="Принятый КСЯ эталона", value=_number(panel, 3)))
     illumination = processing.get("illumination_range") or result.get("illumination_range")
     rms = processing.get("illumination_fit_rms", result.get("illumination_fit_rms"))
     if illumination:
@@ -391,16 +404,16 @@ def _white_section(scale, processing, params, result, runs, profile) -> ReviewSe
     if profile is None:
         return ReviewSection(id="white", title=title, state="unknown",
                              value=f"{lines} {_plural(int(lines), 'строка', 'строки', 'строк')}" if lines else "строки не записаны",
-                             detail="Ровность панели проверяется по строкам PTFE в этом скане.", facts=facts)
+                             detail="Ровность панели проверяется по области эталона в этом скане.", facts=facts)
     low, high = profile["across"]
     deviation = max(abs(low - panel), abs(high - panel)) / panel
     state: ReviewState = "ok" if deviation <= PTFE_EVEN_OK else "warn" if deviation <= PTFE_EVEN_WARN else "bad"
     window = profile.get("window_nm")
     along = profile["along"]
-    detail = (f"Средняя по каналам {_number(window[0])}–{_number(window[1])} нм" if window else "Средняя по каналам") + (
-        f"; вдоль прохода {_number(along[0], 2)}–{_number(along[1], 2)}.")
+    detail = (f"Среднее по каналам {_number(window[0])}–{_number(window[1])} нм" if window else "Среднее по каналам") + (
+        f", вдоль прохода {_number(along[0], 2)}–{_number(along[1], 2)}.")
     if state != "ok":
-        detail += " Отражение объектов зависит от их места поперёк щели: проверьте свет и положение панели."
+        detail += " Оценка КСЯ зависит от положения поперёк щели. Проверьте свет и положение панели."
     return ReviewSection(id="white", title=title, state=state,
                          value=f"{_number(low, 2)}–{_number(high, 2)} по щели", detail=detail, facts=facts)
 

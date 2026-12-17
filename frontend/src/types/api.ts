@@ -335,15 +335,23 @@ export interface SessionDarkRequest {
   frames?: number
 }
 
-/** Stage 2 of the two-stage build; white_lines are quicklook line numbers [start, end). */
+/** In unrotated quicklook coordinates. The optional mask is row-major, MSB first, Base64. */
+export interface WhiteRoi extends Roi {
+  mask?: string | null
+  threshold?: number
+}
+
 export interface SessionBuildRequest {
   reflectance?: boolean
   white_lines?: [number, number] | null
+  white_roi?: WhiteRoi | null
+  white_reflectance?: number
   output_format?: 'envi' | 'tiff'
   output_name?: string | null
 }
 
 export interface ScanProgress {
+  from_position?: boolean
   frames: number
   expected_frames?: number | null
   elapsed_s: number
@@ -351,7 +359,7 @@ export interface ScanProgress {
   fraction?: number | null
 }
 
-/** Stage 1 of the two-stage build: raw minus dark, for checking and marking PTFE. */
+/** Stage 1 of the two-stage build: raw minus dark, for marking the white reference. */
 export interface QuicklookInfo {
   source_path: string
   image_path: string
@@ -376,6 +384,8 @@ export type LiveEvent =
   | { type: 'build'; id: string; data: BuildJobStatus; ts: string }
 
 export interface ScanPlanRequest {
+  stage_mode?: StageMode
+  sync_from_setup?: boolean
   camera_settings: RecordingConfig
   capture_type?: CaptureType
   stage_start?: number | null
@@ -425,6 +435,7 @@ export interface ScanTelemetry {
 }
 
 export interface ScanStatus {
+  scene_preview_id?: string | null
   scan_id: string
   session_id: string
   plan: ScanPlan
@@ -449,6 +460,7 @@ export interface BuildParams {
   dark_current_path?: string | null
   white_from_scene?: boolean
   white_lines?: [number, number] | null
+  white_roi?: WhiteRoi | null
   white_reference_path?: string | null
   white_reflectance?: number
   trim_to_motion?: boolean
@@ -500,6 +512,8 @@ export interface HsiInfo {
   wavelengths_nm: number[]
   reflectance_scale_factor?: number | null
   white_reference_lines?: number | null
+  white_roi?: WhiteRoi | null
+  white_reflectance?: number | null
   motion_frames?: number[] | null
   raw_clipping?: RawClipping | null
 }
@@ -529,6 +543,7 @@ export interface ReviewSection {
 
 export interface HsiReview {
   hsi: HsiInfo
+  white_roi?: WhiteRoi | null
   sections: ReviewSection[]
   /** White-reference lines as [start, end) runs, cube line numbers. */
   ptfe_lines?: Array<[number, number]> | null
@@ -579,11 +594,16 @@ export interface FileEntry {
   format?: string
   hdr_path?: string | null
   modified_at?: string | null
+  session_id?: string
+  camera_start_timestamp?: string
 }
 
 export type SamplingMode = 'lines' | 'duration' | 'step'
 
+export type ScanPreset = 'base' | 'detail' | 'balanced' | 'fast'
+
 export interface AutoSetupRequest {
+  preset?: ScanPreset | null
   camera_settings: RecordingConfig
   capture_type?: CaptureType
   sampling_mode: SamplingMode
@@ -622,6 +642,12 @@ export interface LightMeasurement {
 }
 
 export interface AutoSetupPlan {
+  setup_id?: string | null
+  preset?: ScanPreset | null
+  target_level?: number
+  max_gain_db?: number
+  stage_device_id?: string | null
+  scene_preview_id?: string | null
   exposure_us: number
   gain_db: number
   fps: number
@@ -652,6 +678,7 @@ export type AutoSetupState =
   | 'cancelled'
 
 export interface AutoSetupStatus {
+  alternatives?: Partial<Record<ScanPreset, AutoSetupPlan>>
   setup_id: string
   session_id: string
   state: AutoSetupState

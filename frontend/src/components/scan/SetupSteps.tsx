@@ -32,22 +32,62 @@ function ConfirmButton({ done, onConfirm, label }: { done: boolean; onConfirm: (
   )
 }
 
-/** Step 2: objects and the PTFE panel. Nothing to measure: the operator confirms. */
+/** Top view. The travelling slit and the reference are parallel. */
+function SceneDiagram() {
+  return (
+    <Box component="svg" role="img" aria-label="Вид сверху. Слайдер едет от A к B. Белая полоса перекрывает всю ширину поля перед образцами."
+      viewBox="0 0 560 244" sx={{ width: '100%', maxWidth: 680, display: 'block', mx: 'auto', fontSize: 14 }}>
+      <rect x="40" y="48" width="480" height="156" rx="10" fill="#192230" />
+      <g fill="currentColor" fontWeight="600">
+        <text x="40" y="29">A</text>
+        <text x="508" y="29">B</text>
+        <text x="280" y="19" textAnchor="middle">Ход каретки</text>
+      </g>
+      <path stroke="currentColor" strokeWidth="1.5" d="M62 28H496m-7 -5 7 5-7 5" fill="none" />
+      <rect x="78" y="41" width="80" height="170" fill="white" stroke="#9da6b4" rx="3"/>
+      <rect x="85" y="49" width="66" height="154" stroke="#00965e" strokeWidth="2" strokeDasharray="5 3" fill="#3fcf8e" fillOpacity=".16" />
+      <path d="M40 57H520M40 195H520" stroke="#a7afbf" fill="none" strokeDasharray="5 5" />
+      <g fill="#6ad3fc" textAnchor="middle">
+        <path stroke="#6ad3fc" strokeWidth="2.5" d="M230 57V195m-6 -138h12m-12 138h12" />
+        <text x="230" y="234" fill="currentColor">Щель</text>
+      </g>
+      <g transform="translate(337 123) rotate(-32)">
+        <path d="M-53 0 Q-14 -54 49 0 Q-10 52 -53 0" fill="#5cba87" />
+        <path d="M-66 0H38M-21 0l17 -17M-21 0l17 16M3 0l12 -12M3 0l12 12" fill="none" stroke="#24634b" strokeWidth="3" />
+      </g>
+      <circle cx="439" cy="111" r="29" fill="#e77152" />
+      <path d="m439 92 6 10 11 3-12 3-5 9-4-9-11-3 11-3Z" fill="#50854c" />
+      <circle cx="424" cy="158" r="16" fill="#e4a24f" />
+      <g fill="currentColor" textAnchor="middle">
+        <text x="118" y="234">Белый эталон</text>
+        <text x="382" y="234">Образцы</text>
+      </g>
+    </Box>
+  )
+}
+
 export function SceneStep({ flow }: { flow: ScanWorkflow }) {
+  const width = flow.stageProfile?.mm_per_pixel
+  const line = width && width * (flow.cameraSettings.binning?.horizontal ?? 1)
+  const field = width && width * (flow.settings.roi?.width ?? 2048)
   return (
     <Stack spacing={2}>
-      <Panel>
-        <Box component="ul" sx={{ m: 0, pl: 2.5, '& li': { mb: 1 } }}>
+      <Panel title="Вид сверху">
+        <SceneDiagram />
+        <Box component="ul" sx={{ mt: 2, mb: 0, pl: 2.5, '& li': { mb: 1, typography: 'body2' } }}>
           <li>
-            <b>Объекты</b> — под щелью, в пределах хода A↔B. Во время скана ничего не должно сдвигаться.
+            <b>Белый эталон</b> положите у A или B поперёк движения на всю ширину поля
+            {field ? ` (около ${(field / 10).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} см)` : ''}.
+            Подойдёт чистая матовая пластина из фторопласта или Spectralon.
           </li>
           <li>
-            <b>PTFE-панель</b> — поперёк хода, на всю ширину щели, в начале или в конце прохода, полосой не уже
-            1 см вдоль хода. По строкам, где щель видит только PTFE, сборка переводит скан в отражение (шаг 8).
+            Оставьте вдоль хода запас не менее {line ? Math.max(1, Math.ceil(20 * line / 10)) : 1} см.
+            Для расчёта КСЯ нужно хотя бы 20 чистых пикселей на каждую точку щели.
+            Если эталон уже поля, при сборке придётся обрезать края куба.
           </li>
           <li>
-            <b>Свет</b> — лампа прогрета, на PTFE нет бликов и теней. Свет не меняется до конца сессии: тёмный кадр
-            и автонастройка рассчитаны на него.
+            <b>Образцы и эталон</b> должны быть на одной высоте. Прогрейте лампу, уберите блики и тени.
+            Проверьте равномерность света на всём пути и не двигайте сцену до конца записи.
           </li>
         </Box>
       </Panel>

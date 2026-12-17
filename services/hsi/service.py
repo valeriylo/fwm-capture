@@ -11,10 +11,9 @@ Order of one build (``HSIBuilderAdapter.build``):
 4. Stray light (needs a dark level and a laser calibration): the light floor
    on sensor rows just past the short-wavelength end is subtracted per line.
 5. Trim to the lines recorded while the slider moved (slider scans).
-6. White reference (PTFE): a separate recording, chosen lines, or the lines
-   found automatically; optionally a smooth 2-D light map from every PTFE
-   pixel. With a white reference the cube becomes reflectance x 10000 (uint16);
-   without it, the dark level is subtracted.
+6. White reference: a marked rectangle, separate recording, or legacy
+   full lines (with optional scene-wide light map). With a white reference
+   the cube becomes reflectance x 10000 (uint16); without it, subtract dark.
 7. Bands are put in increasing wavelength order (the -1 diffraction order
    puts long wavelengths on the first rows), then the cube is saved.
 """
@@ -33,7 +32,7 @@ import numpy as np
 
 from services.hsi.builder import ROI, build_cube, load_build_metadata, preprocess_frame
 from services.hsi.formats import save_cube
-from services.hsi.quality import line_runs, raw_clipping
+from services.hsi.quality import line_runs, raw_clipping, white_mask
 from shared.morphology import binary_erosion, uniform_filter1d
 from shared.schemas.hsi import BuildJobStatus, BuildParams, HsiInfo, QuicklookInfo
 from tis_camera.build_metadata import build_metadata_path_for_source
@@ -440,6 +439,16 @@ def _field_for_bands(centers, fields, l0: int, l1: int, bands: int):
     return chunk[lower].transpose(1, 2, 0) * (1 - weight) + chunk[upper].transpose(1, 2, 0) * weight
 
 
+def _masked_white(data, selected):
+    """Median per sample and band, in bounded memory even for large ROIs."""
+    if selected.shape != data.shape[:2] or np.any(selected.sum(axis=0) < MIN_WHITE_LINES):
+        raise ValueError(f"Нужно не менее {MIN_WHITE_LINES} пикселей эталона в каждом столбце выделенной области")
+    out = np.empty(data.shape[1:], dtype=np.float32)
+    for x in range(data.shape[1]):
+        out[x] = np.median(data[selected[:, x], x, :], axis=0)
+    return out
+
+
 def _white_mean(data, lines_mask, dark=None, illumination=None):
     """Per (sample, band) median over the selected lines.
 
@@ -690,12 +699,27 @@ class HSIBuilderAdapter:
         white_runs = None
         illumination = None
         fit_rms = None
+        roi = params.white_roi
+        selected = None
+        original_samples = hsi.data.shape[1]
         if params.white_reference_path:
             progress(0.75, "white reference")
             white = _reference_mean(Path(params.white_reference_path), build_params, kind="White-reference")
             _check_reference_shape(white, hsi, "White-reference")
-        elif params.white_lines is not None or params.white_from_scene:
-            if params.white_lines is not None:
+        elif roi is not None or params.white_lines is not None or params.white_from_scene:
+            if roi is not None:
+                if roi.x + roi.width > original_samples or roi.y + roi.height > hsi.data.shape[0]:
+                    raise ValueError("Область белого эталона выходит за границы скана после обрезки по движению")
+                # Each slit sample has its own spectral response. Only use
+                # samples seen on the reference, retaining the whole pass.
+                columns = slice(roi.x, roi.x + roi.width)
+                hsi.data = hsi.data[:, columns, :]
+                if dark is not None:
+                    dark = dark[columns]
+                mask = np.zeros(hsi.data.shape[0], dtype=bool)
+                mask[roi.y : roi.y + roi.height] = True
+                selected = white_mask(roi)
+            elif params.white_lines is not None:
                 start, end = params.white_lines
                 mask = np.zeros(hsi.data.shape[0], dtype=bool)
                 mask[max(0, start) : min(end, hsi.data.shape[0])] = True
@@ -706,18 +730,25 @@ class HSIBuilderAdapter:
             white_runs = line_runs(mask)
             if white_lines < MIN_WHITE_LINES:
                 raise ValueError(
-                    f"Белый эталон: найдено {white_lines} строк только с PTFE (нужно ≥ {MIN_WHITE_LINES}). "
-                    "Оставьте полосу чистого PTFE по всей ширине линии в начале или конце прохода."
+                    f"Белый эталон занимает {white_lines} строк. Нужно не менее {MIN_WHITE_LINES} вдоль прохода."
                 )
-            if params.illumination_field and dark is not None:
+            # The scene-wide fit would silently use bright objects outside
+            # the marked reference. Restrict it to legacy line-based builds.
+            if roi is None and params.illumination_field and dark is not None:
                 progress(0.75, "illumination map")
                 centers, fields, fit_rms = illumination_field(hsi.data, dark, mask)
                 illumination = (centers, fields)
-            white = _white_mean(hsi.data, mask, dark, illumination)
+            if selected is not None:
+                white = _masked_white(hsi.data[roi.y : roi.y + roi.height], selected)
+                white_lines = int(selected.any(axis=1).sum())
+            else:
+                white = _white_mean(hsi.data, mask, dark, illumination)
+            if roi is not None and dark is not None and np.any(np.all(white - dark < 1, axis=1)):
+                raise ValueError("В выделенной области есть столбцы без сигнала выше тёмного уровня. Проверьте эталон.")
 
         if white is not None:
             if dark is None:
-                raise ValueError("Для коэффициента отражения нужен темновой кадр (запись с крышкой)")
+                raise ValueError("Для расчёта КСЯ нужен тёмный кадр (запись с крышкой)")
             progress(0.8, "reflectance")
             apply_reflectance(
                 hsi, dark, white, panel_reflectance=params.white_reflectance, illumination=illumination
@@ -731,6 +762,7 @@ class HSIBuilderAdapter:
         # it was made, so an exported cube explains itself without the job file
         # (read back by services/hsi/review.py).
         _apply_band_order(hsi, build_params)
+        white_source = "file" if params.white_reference_path else "lines" if white_runs else None
         hsi.metadata["processing"] = {
             "built_at": datetime.now(timezone.utc).isoformat(),
             "source_path": str(source_path),
@@ -740,9 +772,10 @@ class HSIBuilderAdapter:
                 "profile": params.dark_current_profile,
             },
             "white": {
-                "source": "file" if params.white_reference_path else "lines" if white_runs is not None else None,
+                "source": "roi" if roi else white_source,
+                **({"roi": roi.model_dump(), "original_samples": original_samples} if roi else {}),
                 "path": params.white_reference_path,
-                "runs": white_runs,
+                "runs": white_runs if selected is None else None,
                 "lines": white_lines,
                 "panel_reflectance": params.white_reflectance if white is not None else None,
             },
@@ -758,6 +791,8 @@ class HSIBuilderAdapter:
         info = _save_hsi_cube(hsi, output_path, params.output_format or "tiff")
         info.reflectance_scale_factor = REFLECTANCE_SCALE if white is not None else None
         info.white_reference_lines = white_lines
+        info.white_roi = roi
+        info.white_reflectance = params.white_reflectance if white is not None else None
         info.motion_frames = list(motion) if motion else None
         info.stray_light_floor = stray_floor
         info.raw_clipping = clipping

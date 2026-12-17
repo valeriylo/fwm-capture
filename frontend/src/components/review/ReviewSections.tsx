@@ -33,24 +33,25 @@ export function StateIcon({ state }: { state: ReviewState }) {
  * check next to its facts. Values are shown once; the order is the order of
  * the pipeline.
  */
-export function ReviewSections({ sections, columns = 1 }: { sections: ReviewSection[]; columns?: 1 | 2 }) {
+export function ReviewSections({ sections, width }: { sections: ReviewSection[]; width: number }) {
+  const columns = width >= 1620 ? 6 : width >= 810 ? 3 : width >= 540 ? 2 : 1
   return (
-    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: columns === 2 ? '1fr 1fr' : '1fr' }, columnGap: 3 }}>
+    <Box sx={{ display: 'grid', gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gap: 1 }}>
       {sections.map((section) => (
         <Box key={section.id} component="section" aria-label={section.title}
-          sx={{ py: 1.75, borderBottom: 1, borderColor: 'divider', minWidth: 0 }}>
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: section.value || section.facts.length ? 0.75 : 0 }}>
+          sx={{ px: 1.5, py: 1.25, border: 1, borderRadius: 1.5, borderColor: 'divider', bgcolor: 'background.paper', minWidth: 0 }}>
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 0.5 }}>
             {section.state && <StateIcon state={section.state} />}
             <Typography variant="subtitle2" sx={{ fontSize: 13 }}>{section.title}</Typography>
           </Stack>
           {section.value && <Typography sx={{ fontSize: 13, mb: section.detail ? 0.5 : 0 }}>{section.value}</Typography>}
           {section.detail && (
-            <Typography sx={{ fontSize: 12, color: section.state === 'bad' ? 'error.main' : 'text.secondary', mb: 0.75 }}>
+            <Typography sx={{ fontSize: 12, color: section.state === 'bad' ? 'error.main' : 'text.secondary' }}>
               {section.detail}
             </Typography>
           )}
           {section.facts.length > 0 && (
-            <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: 'auto 1fr', columnGap: 2, rowGap: 0.5, m: 0, mt: 0.75 }}>
+            <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', columnGap: 1, rowGap: 0.25, m: 0, mt: 0.5 }}>
               {section.facts.map((fact) => (
                 <Box key={fact.label} sx={{ display: 'contents' }}>
                   <Typography component="dt" sx={{ fontSize: 12, color: 'text.secondary' }}>{fact.label}</Typography>

@@ -7,6 +7,7 @@ import { describeFingerprint } from '../../utils/sessionDark'
 import { AutoSetupPanel } from '../AutoSetupPanel'
 import type { RigHardware } from '../../hooks/useRigHardware'
 import { Panel } from './StepFrame'
+import { ScanScenePreview } from './ScanScenePreview'
 
 const SCAN_STATE_LABELS: Record<ScanState, string> = {
   pending: 'Подготовка',
@@ -48,22 +49,9 @@ const formatTime = (seconds: number) => {
  * (services/acquisition: auto-setup). The resulting plan lands in the session
  * and the page applies it to the capture settings by itself.
  */
-export function AutoSetupStep({ flow, hw }: { flow: ScanWorkflow; hw: RigHardware }) {
+export function AutoSetupStep({ flow }: { flow: ScanWorkflow }) {
   if (!flow.session) return <Alert severity="info">Нет сессии: подключите камеру.</Alert>
-  return (
-    <AutoSetupPanel
-      sessionId={flow.session.session_id}
-      automated={flow.automated}
-      pointsReady={!!hw.sliderStatus?.points_ready}
-      distanceUnits={flow.rangeUnits}
-      disabled={flow.scanOpen || !flow.cameraConnected || flow.darkRunning}
-      baseSettings={flow.cameraSettings}
-      onApply={flow.restorePlan}
-      onScanStarted={(scanId) => void flow.showScan(scanId)}
-      onRunningChange={flow.setAutoSetupRunning}
-      autoApplied
-    />
-  )
+  return <AutoSetupPanel flow={flow} />
 }
 
 /**
@@ -77,7 +65,7 @@ export function AutoSetupStep({ flow, hw }: { flow: ScanWorkflow; hw: RigHardwar
  */
 export function DarkStep({ flow, onOpen }: { flow: ScanWorkflow; onOpen: (id: StepId) => void }) {
   const { dark, validDark, darkFits, darkRunning } = flow
-  const blocked = !flow.session || !flow.cameraConnected || flow.scanOpen || flow.autoSetupRunning || darkRunning || flow.recordDark.isPending || flow.busyElsewhere
+  const blocked = !flow.session || flow.setupDirty || !flow.cameraConnected || flow.scanOpen || flow.autoSetupRunning || darkRunning || flow.recordDark.isPending || flow.busyElsewhere
   const record = () => flow.recordDark.mutate()
   const failed = dark?.state === 'failed' ? dark : null
 
@@ -94,6 +82,9 @@ export function DarkStep({ flow, onOpen }: { flow: ScanWorkflow; onOpen: (id: St
 
   return (
     <Stack spacing={2}>
+      {flow.setupDirty && <Alert severity="warning" action={
+        <Button size="small" onClick={() => onOpen('autosetup')}>Автонастройка</Button>
+      }>Сначала примените изменения автонастройки.</Alert>}
       {failed && (
         <Alert severity="error">
           Не записан: {failed.error}.{validDark ? ` Прежний тёмный кадр (${validDark.frame_count} кадров) остаётся в силе.` : ''}
@@ -146,11 +137,13 @@ export function ScanRunStep({ flow, hw, onOpen }: { flow: ScanWorkflow; hw: RigH
   const { scan, scanOpen, cameraBusy } = flow
   const recording = scan?.recording
   const progress = scan?.progress
+  const inMotion = scan?.state === 'acquiring' && scan.plan.stage_mode === 'automated'
+  const waitingForB = inMotion && progress && progress.remaining_s == null
   const frames = recording?.frame_count ?? 0
   const elapsed = recording?.elapsed_s ?? 0
   const fps = recording?.measured_fps ?? (elapsed > 0 ? frames / elapsed : 0)
   const telemetry = scan?.telemetry
-  const canStart = !!flow.session && flow.cameraConnected && !scanOpen && !flow.startScan.isPending && flow.pointsReady
+  const canStart = !!flow.session && flow.cameraConnected && !scanOpen && !flow.startScan.isPending && flow.pointsReady && !flow.staleRange && !flow.setupDirty
     && !flow.autoSetupRunning && !flow.darkRunning && !flow.busyElsewhere
   const canStop = scanOpen && scan?.state !== 'stage_unavailable' && scan?.state !== 'pending'
   // Without a matching dark the scan records, but reflectance cannot be built:
@@ -160,10 +153,14 @@ export function ScanRunStep({ flow, hw, onOpen }: { flow: ScanWorkflow; hw: RigH
   return (
     <Stack spacing={2}>
       {!flow.cameraConnected && <Alert severity="info">Подключите камеру (шаг «Оборудование»).</Alert>}
-      {flow.session && flow.automated && !flow.pointsReady && <Alert severity="warning">Задайте точки A и B.</Alert>}
-      {flow.session && !flow.automated && !cameraBusy && (
+      {!scanOpen && flow.automated && !flow.pointsReady && <Alert severity="warning">Проверьте управление слайдером и точки A и B.</Alert>}
+      {!scanOpen && (flow.staleRange || flow.setupDirty) && <Alert severity="warning"
+        action={<Button color="inherit" size="small" onClick={() => onOpen('autosetup')}>Автонастройка</Button>}>
+        {flow.staleRange ? 'После замера изменились слайдер или точки. Восстановите их или повторите замер.' : 'Примените изменения автонастройки перед сканом.'}
+      </Alert>}
+      {flow.session && !flow.automated && !cameraBusy && !flow.staleRange && (
         <Alert severity="warning">
-          Слайдер без автоуправления: поставьте каретку в A, запустите её к B вручную и нажмите «Начать скан». Точной
+          Слайдер без автоуправления: включите запись перед началом ручного прохода. Точной
           синхронизации движения и камеры в этом режиме нет.
         </Alert>
       )}
@@ -171,7 +168,7 @@ export function ScanRunStep({ flow, hw, onOpen }: { flow: ScanWorkflow; hw: RigH
         <Alert severity="warning" action={
           <Button color="inherit" size="small" onClick={() => onOpen('dark')} sx={{ whiteSpace: 'nowrap' }}>Записать тёмный кадр</Button>
         }>
-          Нет тёмного кадра с этими параметрами: отражение из такого скана не собрать.
+          Без тёмного кадра с этими параметрами нельзя рассчитать КСЯ.
         </Alert>
       )}
       {flow.busyElsewhere && <Alert severity="info">Камера занята: {hw.cameraStatus?.busy_with}.</Alert>}
@@ -193,7 +190,7 @@ export function ScanRunStep({ flow, hw, onOpen }: { flow: ScanWorkflow; hw: RigH
       <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
         {!scanOpen && (
           <Button variant={rawOnly ? 'outlined' : 'contained'} size="large" onClick={() => flow.startScan.mutate()} disabled={!canStart}>
-            {rawOnly ? 'Скан без отражения' : flow.automated ? 'Начать скан A → B' : 'Начать запись'}
+            {rawOnly ? 'Скан без КСЯ' : flow.automated ? 'Начать скан A → B' : 'Начать запись'}
           </Button>
         )}
         {canStop && (
@@ -206,11 +203,16 @@ export function ScanRunStep({ flow, hw, onOpen }: { flow: ScanWorkflow; hw: RigH
 
       {scanOpen && (
         <Stack spacing={1.5}>
-          {progress?.fraction != null ? <LinearProgress variant="determinate" value={progress.fraction * 100} /> : <LinearProgress />}
+          {scan && <ScanScenePreview scan={scan} />}
+          {waitingForB && <Alert severity="info">
+            {progress.from_position == null
+              ? 'Сервер передаёт только число кадров. Положение каретки неизвестно.'
+              : 'Ожидаем подтверждения остановки каретки в точке B.'}
+          </Alert>}
           <StatGrid items={[
-            { label: 'Строки', value: `${frames}${progress?.expected_frames ? ` / ${progress.expected_frames}` : ''}` },
+            { label: 'Кадров записано', value: String(frames) },
             { label: 'Прошло', value: formatTime(elapsed) },
-            { label: 'Осталось', value: progress?.remaining_s != null ? formatTime(progress.remaining_s) : '—' },
+            { label: 'Осталось', value: progress?.remaining_s != null ? formatTime(progress.remaining_s) : waitingForB ? 'До точки B' : '—' },
             { label: 'Кадров в секунду', value: fps > 0 ? fps.toFixed(1) : '—' },
           ]} />
         </Stack>
@@ -219,7 +221,7 @@ export function ScanRunStep({ flow, hw, onOpen }: { flow: ScanWorkflow; hw: RigH
       {scan && !scanOpen && scan.state === 'completed' && (
         <Stack spacing={1.5}>
           <StatGrid items={[
-            { label: 'Строк', value: String(frames) },
+            { label: 'Кадров записано', value: String(frames) },
             ...(telemetry?.motion_lines != null ? [{ label: 'Строк в движении', value: String(telemetry.motion_lines) }] : []),
             ...(telemetry?.measured_duration_s != null ? [{ label: 'Проход', value: `${telemetry.measured_duration_s.toFixed(1)} с` }] : []),
             ...(telemetry?.velocity_cv != null ? [{ label: 'Разброс скорости', value: `${(telemetry.velocity_cv * 100).toFixed(1)} %`, tone: telemetry.velocity_cv > 0.1 ? 'warn' as const : 'ok' as const }] : []),

@@ -99,6 +99,15 @@ export function useRigHardware() {
     onError: (err: Error) => setSliderError(err.message),
   })
 
+  const confirmPoints = useMutation({
+    mutationFn: api.confirmSliderPoints,
+    onSuccess: (status) => {
+      queryClient.setQueryData(sliderQueryKey, status)
+      setSliderError(null)
+    },
+    onError: (err: Error) => setSliderError(err.message),
+  })
+
   const setPoint = useMutation({
     mutationFn: api.setSliderPoint,
     onSuccess: (status) => {
@@ -206,7 +215,7 @@ export function useRigHardware() {
     cameraStatus, cameraLoading, serial, setSerial, setSerialTouched, rememberedSerial, cameraError,
     connectCamera, disconnectCamera,
     sliderStatus, sliderError, setSliderError, devices, scanSliders, connectSlider, disconnectSlider,
-    setPoint, gotoPoint, jogSpeedId, setJogSpeedId, startJog, stopJog,
+    confirmPoints, setPoint, gotoPoint, jogSpeedId, setJogSpeedId, startJog, stopJog,
   }
 }
 

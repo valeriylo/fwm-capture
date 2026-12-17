@@ -10,12 +10,13 @@ slider pass, samples across the slit.
 
 from __future__ import annotations
 
+import base64
 import math
 from collections.abc import Sequence
 
 import numpy as np
 
-from shared.schemas.hsi import RawClipping
+from shared.schemas.hsi import RawClipping, WhiteRoi
 
 # Same rule as the preview's raw_near_clipped_pixels (services/capture/preview.py):
 # at or above 99 % of the sample type's full scale. The camera writes 12-bit
@@ -81,11 +82,20 @@ def line_runs(mask: Sequence[bool] | np.ndarray) -> list[list[int]]:
     return runs
 
 
+def white_mask(roi: WhiteRoi) -> np.ndarray | None:
+    """Exact preview selection, independent of later stray-light correction."""
+    if roi.mask is None:
+        return None
+    packed = np.frombuffer(base64.b64decode(roi.mask, validate=True), dtype=np.uint8)
+    return np.unpackbits(packed, count=roi.height * roi.width).view(bool).reshape(roi.height, roi.width)
+
+
 def ptfe_profile(
     data: np.ndarray,
     runs: Sequence[Sequence[int]],
     wavelengths: Sequence[float],
     scale: float | None,
+    mask: np.ndarray | None = None,
 ) -> dict | None:
     """How even the white panel came out in a reflectance cube.
 
@@ -100,19 +110,27 @@ def ptfe_profile(
     blocks = [block for block in blocks if block.shape[0]]
     if not blocks:
         return None
-    panel = np.concatenate(blocks, axis=0)
+    panel = blocks[0] if len(blocks) == 1 else np.concatenate(blocks, axis=0)
+    if mask is not None and (mask.shape != panel.shape[:2] or not mask.any(axis=0).all()):
+        return None
+    selection = True if mask is None else mask
     divisor = float(scale) if scale else 1.0
-    spectrum = panel.mean(axis=(0, 1), dtype=np.float64) / divisor
+    spectrum = panel.mean(axis=(0, 1), dtype=np.float64, where=True if mask is None else mask[:, :, None]) / divisor
     bands = np.asarray(wavelengths, dtype=float)
     window = (bands >= PTFE_WINDOW_NM[0]) & (bands <= PTFE_WINDOW_NM[1]) if len(bands) == data.shape[2] else None
     if window is None or not window.any():
         window = np.ones(data.shape[2], dtype=bool)
-    windowed = panel[:, :, window]
-    across = windowed.mean(axis=(0, 2), dtype=np.float64) / divisor
-    along = windowed.mean(axis=(1, 2), dtype=np.float64) / divisor
+    pixels = panel.mean(axis=2, dtype=np.float64, where=window[None, None, :]) / divisor
+    across = pixels.mean(axis=0, where=selection)
+    if mask is None:
+        along = pixels.mean(axis=1)
+    else:
+        # A whole line may contain no reference pixels.
+        rows = mask.any(axis=1)
+        along = pixels[rows].mean(axis=1, where=mask[rows])
     return {
-        "lines": int(panel.shape[0]),
-        "mean": float(across.mean()),
+        "lines": int(along.size),
+        "mean": float(pixels.mean(where=selection)),
         "across": [float(value) for value in np.percentile(across, [5, 95])],
         "along": [float(value) for value in np.percentile(along, [5, 95])],
         "window_nm": [float(bands[window].min()), float(bands[window].max())] if len(bands) == data.shape[2] else None,

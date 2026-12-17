@@ -184,7 +184,7 @@ def _readme(sources: ExportSources, parts: set[str], formats: list[str], now: da
                 lines.append("cube_envi/   куб ENVI: .dat (BIP, little-endian) и .hdr с длинами волн")
             else:
                 lines.append("cube_tiff/   куб TIFF (каналы по страницам) и .hdr с длинами волн")
-        lines.append("             отражение хранится как uint16 = R × 10 000 (поле «reflectance scale factor» в .hdr)")
+        lines.append("             оценка КСЯ хранится как uint16 = R × 10 000 (поле «reflectance scale factor» в .hdr)")
     if "raw" in parts and sources.raw:
         lines.append("raw/         запись скана и её параметры (*_build_params.json, *_frame_times.json):")
         lines.append("             по ним куб можно собрать заново")

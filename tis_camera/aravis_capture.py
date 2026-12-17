@@ -406,6 +406,7 @@ def run_scan_capture(
         applied_roi = with_camera_lock(configure_stream)
         actual_fps = with_camera_lock(lambda: _read_acquisition_frame_rate(camera, device))
         diagnostics.update(actual_fps=actual_fps, actual_format=None)
+        notify()  # The scan checks the accepted rate before starting the slider.
         if actual_fps is None:
             warn("Не удалось вычитать AcquisitionFrameRate; частота измеряется по доставке кадров.")
         fps = actual_fps if actual_fps is not None else active_mode.fps
@@ -494,12 +495,12 @@ def run_scan_capture(
             except BaseException as exc:
                 fail(exc)
         diagnostics.end_capture()
+        notify()
         if writer_thread is not None and writer_thread.ident is not None and on_stage is not None:
             try:
                 on_stage("processing")
             except BaseException as exc:
                 fail(exc)
-        notify()
         drain_started = time.monotonic()
         producer_done.set()
         if writer_thread is not None and writer_thread.ident is not None:
@@ -634,7 +635,7 @@ def run_light_probe(
     with_camera_lock(configure)
     fps_for_timeout = stats.applied_fps or float(settings.fps)
     timeout_us = _snap_timeout_us(fps_for_timeout, stats.exposure_us, min_ms=250)
-    accumulator = LightAccumulator(settings.frame_orientation, settings.metering_rows)
+    accumulator = LightAccumulator(settings.frame_orientation, settings.metering_rows, settings.on_sample)
     clock = ProbeClock(settings)
 
     try:
@@ -657,7 +658,7 @@ def run_light_probe(
                     from .video_writer import raw_bytes_to_frame
 
                     data, width, height, pitch = frame
-                    accumulator.add(raw_bytes_to_frame(data, width, height, pitch))
+                    accumulator.add(raw_bytes_to_frame(data, width, height, pitch), now)
             finally:
                 with_camera_lock(lambda: stream.push_buffer(buffer))
     finally:

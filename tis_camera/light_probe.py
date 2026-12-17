@@ -10,6 +10,7 @@ statistics so Aravis and IC4 report identical numbers.
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 
 import numpy as np
@@ -21,6 +22,9 @@ SENSOR_BITS = 12
 FULL_SCALE = (1 << SENSOR_BITS) - 1
 # Pixels at or above this 12-bit value are treated as clipped.
 SATURATION_THRESHOLD = FULL_SCALE - 8
+
+# Borrowed 12-bit frame and host arrival time. Only called for analysed frames.
+ProbeSample = Callable[[np.ndarray, float], None]
 
 
 @dataclass(frozen=True)
@@ -37,6 +41,7 @@ class LightProbeSettings:
     analysis_fps: float = 150.0
     # Spectral-axis frame rows [start, end) to measure; None = whole frame.
     metering_rows: tuple[int, int] | None = None
+    on_sample: ProbeSample | None = None
 
 
 @dataclass
@@ -77,9 +82,11 @@ class LightAccumulator:
         self,
         frame_orientation: str = "h",
         metering_rows: tuple[int, int] | None = None,
+        on_sample: ProbeSample | None = None,
     ) -> None:
         self._orientation = frame_orientation
         self._metering_rows = metering_rows
+        self._on_sample = on_sample
         self.histogram = np.zeros(FULL_SCALE + 1, dtype=np.int64)
         self.band_peak: np.ndarray | None = None
         self.frames = 0
@@ -87,8 +94,10 @@ class LightAccumulator:
         self.pixels = 0
         self.shape: tuple[int, int] | None = None
 
-    def add(self, frame: np.ndarray) -> None:
+    def add(self, frame: np.ndarray, epoch_s: float | None = None) -> None:
         values = to_12bit(frame)
+        if self._on_sample is not None:
+            self._on_sample(values, epoch_s if epoch_s is not None else time.time())
         if self._metering_rows is not None:
             start, end = self._metering_rows
             # 'h': the spectral axis runs along frame rows; 'v': along columns.

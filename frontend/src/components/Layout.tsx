@@ -1,4 +1,5 @@
 import LinearScaleIcon from '@mui/icons-material/LinearScale'
+import MenuOpenIcon from '@mui/icons-material/MenuOpen'
 import MenuIcon from '@mui/icons-material/Menu'
 import CameraAltIcon from '@mui/icons-material/CameraAlt'
 import BuildIcon from '@mui/icons-material/Build'
@@ -33,7 +34,7 @@ interface Section { path: string; label: string; icon: ReactNode }
 /** The scanner workflow and its results. */
 const MAIN_SECTIONS: Section[] = [
   { path: '/scan', label: 'Скан', icon: <LinearScaleIcon fontSize="small" /> },
-  { path: '/viewer', label: 'Просмотр', icon: <VisibilityIcon fontSize="small" /> },
+  { path: '/viewer', label: 'Архив съёмок', icon: <VisibilityIcon fontSize="small" /> },
 ]
 /**
  * «Установка»: the rig and the tools behind the scan steps. Rarely needed
@@ -81,6 +82,15 @@ export function Layout() {
   const mobile = useMediaQuery(theme.breakpoints.down('sm'))
   const location = useLocation()
   const { mode, setMode } = useAppearance()
+  const [collapsed, setCollapsed] = useState(() => {
+    try { return localStorage.getItem('sidebarCollapsed') === '1' } catch { return false }
+  })
+  const menuLabel = desktop && !collapsed ? 'Свернуть меню' : 'Развернуть меню'
+  const toggleMenu = () => {
+    if (!desktop) return setDrawerOpen(true)
+    setCollapsed(!collapsed)
+    try { localStorage.setItem('sidebarCollapsed', collapsed ? '0' : '1') } catch { /* session only */ }
+  }
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [sidebarSlot, setSidebarSlot] = useState<HTMLElement | null>(null)
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null)
@@ -174,15 +184,16 @@ export function Layout() {
     <ShellSlotsContext.Provider value={slots}>
       <Box sx={{ height: '100dvh', display: 'flex', bgcolor: 'background.default', color: 'text.primary' }}>
         {desktop
-          ? <Box sx={{ flex: 'none' }}>{sidebar}</Box>
+          ? <Box sx={{ flex: 'none', display: collapsed ? 'none' : 'block' }}>{sidebar}</Box>
           : <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)} keepMounted>{sidebar}</Drawer>}
         <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
           <Box component="header" sx={{ display: 'flex', alignItems: 'center', gap: 1.5, px: 2, minHeight: 48,
             borderBottom: 1, borderColor: 'divider', bgcolor: sidebarBg, pt: desktop ? 0 : 'env(safe-area-inset-top)' }}>
-            {!desktop && (
-              <IconButton edge="start" aria-label="Разделы программы" onClick={() => setDrawerOpen(true)}><MenuIcon /></IconButton>
-            )}
-            <Typography component="h1" sx={{ fontSize: 14, fontWeight: 600, color: fullBleed ? 'text.secondary' : 'text.primary', flex: 'none' }}>
+            <IconButton edge="start" aria-label={menuLabel} title={menuLabel}
+              aria-expanded={desktop ? !collapsed : drawerOpen} onClick={toggleMenu}>
+              {desktop && !collapsed ? <MenuOpenIcon /> : <MenuIcon />}
+            </IconButton>
+            <Typography component="h1" sx={{ fontSize: 14, fontWeight: 600, display: { xs: fullBleed ? 'none' : 'block', sm: 'block' }, color: fullBleed ? 'text.secondary' : 'text.primary', flex: 'none' }}>
               {current?.label ?? 'Monitor Capture'}
             </Typography>
             {/* Pages add their title, state and main action here (ShellSlot "header"). */}

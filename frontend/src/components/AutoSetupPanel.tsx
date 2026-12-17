@@ -1,280 +1,256 @@
 import {
-  Alert,
-  Box,
-  Button,
-  FormControl,
-  InputLabel,
-  LinearProgress,
-  MenuItem,
-  Select,
-  Stack,
-  TextField,
-  Typography,
+  Alert, Box, Button, FormControl, InputLabel, LinearProgress, MenuItem,
+  Select, Stack, TextField, Typography,
 } from '@mui/material'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { api } from '../api/client'
-import { countOf } from '../utils/format'
+import type { ScanWorkflow } from '../hooks/useScanWorkflow'
+import type { AutoSetupState, AutoSetupStatus, SamplingMode, ScanPreset } from '../types/api'
+import { cubeSize, distanceLabel, numberRu, speedLabel, timeLabel } from '../utils/passEstimate'
 import { Disclosure, Panel } from './scan/StepFrame'
-import type {
-  AutoSetupPlan,
-  AutoSetupState,
-  AutoSetupStatus,
-  RecordingConfig,
-  SamplingMode,
-} from '../types/api'
 
-const TERMINAL: ReadonlySet<AutoSetupState> = new Set(['completed', 'failed', 'cancelled'])
+const TERMINAL = new Set<AutoSetupState>(['completed', 'failed', 'cancelled'])
+const MODES = [
+  { id: 'base', title: 'Базовый', hint: 'Сначала экспозиция. Усиление только при нехватке света.' },
+  { id: 'detail', title: 'Макс. чёткость', hint: 'Меньше смаза вдоль хода. Экспозиция до 60 % периода кадра.' },
+  { id: 'balanced', title: 'Баланс', hint: 'Умеренное усиление для более быстрого прохода.' },
+  { id: 'fast', title: 'Быстро', hint: 'Выше усиление, короче экспозиция. В слабых каналах больше шума.' },
+] as const
+const VERDICT = { ok: 'норма', saturated: 'пересвет', too_dark: 'темно' } as const
 
-const STATE_LABELS: Record<AutoSetupState, string> = {
-  pending: 'Подготовка',
-  moving_to_start: 'Перемещение в A',
-  probing: 'Замер освещённости',
-  planning: 'Расчёт параметров',
-  completed: 'Готово',
-  failed: 'Ошибка',
-  cancelled: 'Отменено',
-}
-
-const LIMIT_LABELS: Record<string, string> = {
-  light: 'освещённость',
-  fps_cap: 'предел fps записи',
-  sampling: 'число строк / скорость слайдера',
-  sampling_needs_gain: 'мин. fps для прохода — добавлено усиление',
-}
-
-const VERDICT_LABELS = { ok: 'норма', saturated: 'пересвет', too_dark: 'темно' } as const
-
-interface AutoSetupPanelProps {
-  sessionId: string | null
-  automated: boolean
-  pointsReady: boolean
-  distanceUnits: number | null
-  disabled: boolean
-  baseSettings: RecordingConfig
-  onApply: (plan: AutoSetupPlan) => void
-  onScanStarted: (scanId: string) => void
-  onRunningChange?: (running: boolean) => void
-  /** The page applies the session's plan itself (scan steps): no «Применить» button. */
-  autoApplied?: boolean
-}
-
-export function AutoSetupPanel({
-  sessionId,
-  automated,
-  pointsReady,
-  distanceUnits,
-  disabled,
-  baseSettings,
-  onApply,
-  onScanStarted,
-  onRunningChange,
-  autoApplied = false,
-}: AutoSetupPanelProps) {
-  // 'square' = step mode with the slider profile's calibrated square-pixel step.
-  const [samplingMode, setSamplingMode] = useState<SamplingMode | 'square'>('lines')
-  const [modeTouched, setModeTouched] = useState(false)
+export function AutoSetupPanel({ flow }: { flow: ScanWorkflow }) {
+  const { automated, stageProfile, cameraSettings, rangeMm, rangeUnits, plan, setupId,
+    setAutoSetupRunning, setSetupDirty, setupDirty } = flow
+  const client = useQueryClient()
+  const [preset, setPreset] = useState<ScanPreset>(plan?.preset ?? 'base')
+  const [mode, setMode] = useState<SamplingMode | 'preset'>('preset')
   const [lines, setLines] = useState(1024)
-  const [duration, setDuration] = useState(10)
-  const [unitsPerLine, setUnitsPerLine] = useState(10)
-  const [targetPercent, setTargetPercent] = useState(75)
-  const [maxGain, setMaxGain] = useState(12)
-  const [setup, setSetup] = useState<AutoSetupStatus | null>(null)
+  const [duration, setDuration] = useState(Math.round(plan?.expected_duration_s ?? flow.settings.maxDurationS ?? 0))
+  const [stepMm, setStepMm] = useState(0.15)
+  const [target, setTarget] = useState(Math.round((plan?.target_level ?? 0.75) * 100))
+  const [maxGain, setMaxGain] = useState(plan?.max_gain_db ?? 20)
   const [error, setError] = useState<string | null>(null)
-  const [reportedScan, setReportedScan] = useState<string | null>(null)
-
-  const { data: remote } = useQuery({
-    queryKey: ['auto-setup', setup?.setup_id],
-    queryFn: () => api.getAutoSetup(setup!.setup_id),
-    enabled: !!setup && !TERMINAL.has(setup.state),
-    refetchInterval: 300,
+  const sessionId = flow.session!.session_id
+  const { data: live } = useQuery({
+    queryKey: ['auto-setup', setupId],
+    queryFn: () => api.getAutoSetup(setupId!),
+    enabled: !!setupId,
+    refetchOnWindowFocus: false,
+    refetchInterval: (q) => !q.state.data || !TERMINAL.has(q.state.data.state) ? 400 : false,
   })
-
-  useEffect(() => {
-    if (remote) setSetup(remote)
-  }, [remote])
-
-  const { data: stageProfile } = useQuery({
-    queryKey: ['stage-profile'],
-    queryFn: api.getStageProfile,
-  })
-  const squareStep1x = stageProfile?.units_per_line ?? null
-  const binH = baseSettings?.binning?.horizontal ?? 1
-  const squareStep = squareStep1x != null ? squareStep1x * binH : null
-
-  useEffect(() => {
-    if (!modeTouched && squareStep1x != null) setSamplingMode('square')
-  }, [modeTouched, squareStep1x])
-
-  const live = remote ?? setup
-  const running = !!live && !TERMINAL.has(live.state)
-
-  // The light probe owns the camera; the page pauses its preview meanwhile.
-  useEffect(() => {
-    onRunningChange?.(running)
-  }, [running, onRunningChange])
-
-  useEffect(() => {
-    if (live?.scan_id && live.scan_id !== reportedScan) {
-      setReportedScan(live.scan_id)
-      onScanStarted(live.scan_id)
-    }
-  }, [live?.scan_id, reportedScan, onScanStarted])
-
+  const calibrated = stageProfile?.units_per_line
+  const binH = cameraSettings.binning?.horizontal ?? 1
+  const scale = stageProfile?.mm_per_unit
+  const step = calibrated ? calibrated * binH : null
+  const expectedLines = !automated ? null : mode === 'lines' ? lines
+    : mode === 'step' && rangeMm && stepMm > 0 ? Math.round(rangeMm / stepMm)
+    : mode === 'duration' ? null
+    : step && rangeUnits ? Math.round(rangeUnits / step) : Math.floor((cameraSettings.roi?.width ?? 2048) / binH)
+  const update = (value: AutoSetupStatus) => {
+    setError(null)
+    client.setQueryData(['auto-setup', value.setup_id], value)
+    flow.setSetupId(value.setup_id)
+  }
   const start = useMutation({
-    mutationFn: () =>
-      api.startAutoSetup(sessionId!, {
-        camera_settings: baseSettings,
-        sampling_mode: samplingMode === 'square' ? 'step' : samplingMode,
-        lines: samplingMode === 'lines' ? lines : null,
-        duration_s: samplingMode === 'duration' ? duration : null,
-        // null in 'square' mode: the server takes the profile step × horizontal binning.
-        units_per_line: samplingMode === 'step' ? unitsPerLine : null,
-        target_level: targetPercent / 100,
-        max_gain_db: maxGain,
-        // The scan is always the operator's own command (dark frame first).
-        start_scan: false,
-      }),
-    onSuccess: (status) => {
-      setError(null)
-      setSetup(status)
+    mutationFn: () => api.startAutoSetup(sessionId, {
+      camera_settings: cameraSettings,
+      probe_mode: automated ? 'sweep' : 'static',
+      preset: automated && mode === 'preset' ? preset : null,
+      sampling_mode: !automated || mode === 'preset' ? 'lines' : mode,
+      lines: automated && mode === 'lines' ? lines : null,
+      duration_s: automated && mode === 'duration' ? duration : null,
+      units_per_line: automated && mode === 'step' && scale ? stepMm / scale : null,
+      target_level: target / 100,
+      max_gain_db: maxGain,
+      start_scan: false,
+    }),
+    onSuccess: update,
+    onError: (err: Error) => setError(err.message),
+  })
+  const select = useMutation({
+    mutationFn: (id: ScanPreset) => api.selectPreset(setupId!, id),
+    onMutate: () => setSetupDirty(true),
+    onSuccess: (status, id) => {
+      setPreset(id)
+      if (flow.session && status.plan) flow.storeSession({ ...flow.session, plan: status.plan })
+      update(status)
     },
-    onError: (err: Error) => setError(err.message),
+    onError: (err: Error) => {
+      setSetupDirty(false)
+      setError(err.message)
+    },
   })
+  const running = start.isPending || (!!live && !TERMINAL.has(live.state))
+  useEffect(() => { setAutoSetupRunning(running) }, [running, setAutoSetupRunning])
+  // Also refresh after polling-only completion. A new result overrides previous manual edits.
+  useEffect(() => {
+    if (live?.state !== 'completed' || !live.plan) return
+    setSetupDirty(false)
+    void client.invalidateQueries({ queryKey: ['acquisition-session-record', sessionId] })
+    void client.invalidateQueries({ queryKey: ['stage-profile'] })
+    void client.invalidateQueries({ queryKey: ['slider-status'] })
+    void client.invalidateQueries({ queryKey: ['camera-status'] })
+  }, [client, live?.state, live?.setup_id, live?.plan, sessionId, setSetupDirty])
 
-  const cancel = useMutation({
-    mutationFn: () => api.cancelAutoSetup(live!.setup_id),
-    onSuccess: (status) => setSetup(status),
-    onError: (err: Error) => setError(err.message),
-  })
-
-  const needsPoints = automated && !pointsReady
-  const plan = live?.plan ?? null
-  const fields = running || disabled
-  const expectedLines = samplingMode === 'square' && squareStep && distanceUnits ? Math.round(distanceUnits / squareStep) : null
-  const sampling = samplingMode === 'square'
-    ? `Квадратный пиксель${expectedLines ? `: ≈ ${countOf(expectedLines, 'строка', 'строки', 'строк')} в проходе` : ''}`
-    : samplingMode === 'lines'
-      ? `${countOf(lines, 'строка', 'строки', 'строк')} в проходе`
-      : samplingMode === 'duration'
-        ? `Проход за ${duration} с`
-        : `Шаг ${unitsPerLine} ед. на строку`
-  const rangeMm = stageProfile?.mm_per_unit && distanceUnits ? Math.round(distanceUnits * stageProfile.mm_per_unit) : null
+  const disabled = running || select.isPending || flow.scanOpen || flow.darkRunning || flow.busyElsewhere
+  const blocked = !flow.pointsReady
+  const valid = target > 5 && target <= 95 && maxGain >= 0 && maxGain <= 20 &&
+    (!automated || mode === 'preset' || (mode === 'lines' && Number.isInteger(lines) && lines > 0 && lines <= 200000) ||
+     (mode === 'duration' && duration > 0 && duration <= 3600) || (mode === 'step' && scale && stepMm > 0))
+  const reuse = live?.state === 'completed' && !flow.staleRange && !setupDirty && flow.source === 'auto'
+    && mode === 'preset' && automated && live.plan?.setup_id === plan?.setup_id && live.plan?.preset === plan?.preset
+  const alternatives = reuse ? live.alternatives : null
+  const legacyPlan = !!plan?.stage_speed && !plan.setup_id
+  const applied = !flow.staleRange && !setupDirty && flow.source === 'auto' && !running ? plan : null
+  const bands = applied?.metering_rows ? applied.metering_rows[1] - applied.metering_rows[0] : null
+  const edit = () => setSetupDirty(true)
 
   return (
     <Stack spacing={2}>
+      {automated && (
+        <Box role="group" aria-label="Режим съёмки" sx={{ display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, max(136px, 22%)), 1fr))', gap: 1 }}>
+          {MODES.map((item) => {
+            const selected = mode === 'preset' && preset === item.id
+            const result = alternatives?.[item.id]
+            const seconds = result?.expected_duration_s
+            // A cached motion flag can outlive the final return by one poll.
+            // Never turn a click on an existing result into an unmeasured edit.
+            const locked = disabled || (!!result && blocked)
+            return (
+              <Box component="button" type="button" key={item.id} aria-pressed={selected}
+                disabled={locked} onClick={() => {
+                  if (selected) return
+                  if (result) return select.mutate(item.id)
+                  setMode('preset')
+                  setPreset(item.id)
+                  edit()
+                }}
+                sx={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', textAlign: 'left', p: 1.5,
+                  color: 'text.primary', border: 1, borderColor: selected ? 'primary.main' : 'divider', borderRadius: 2,
+                  bgcolor: selected ? 'action.selected' : 'background.paper', cursor: locked ? 'default' : 'pointer',
+                  '&:hover': { borderColor: locked ? undefined : 'primary.main' } }}>
+                <Typography component="span" variant="subtitle2" color={selected ? 'primary.main' : 'text.primary'}>
+                  {item.title}{selected ? ' ✓' : ''}
+                </Typography>
+                {seconds != null && <Typography component="span" variant="h6" sx={{ mt: 0.5, fontVariantNumeric: 'tabular-nums' }}>
+                  ≈ {timeLabel(seconds)}
+                </Typography>}
+                <Typography component="span" variant="caption" color="text.secondary" sx={{ flex: 1, mt: 0.5 }}>
+                  {item.hint}
+                </Typography>
+                {rangeMm != null && seconds != null && <Typography component="span" variant="body2" sx={{ mt: 1 }}>
+                  ≈ {speedLabel(rangeMm, seconds)}
+                </Typography>}
+                {result && <Typography component="span" variant="caption" color="text.secondary">
+                  {numberRu(result.fps, 2)} кадр/с · {numberRu(result.gain_db)} дБ
+                </Typography>}
+              </Box>
+            )
+          })}
+        </Box>
+      )}
       <Panel>
-        <Stack spacing={1.5}>
-          <Typography>
-            {automated
-              ? `Каретка встанет в A и пройдёт между A и B${rangeMm ? ` (${rangeMm} мм)` : ''} с включённой камерой: проход на каждый замер.`
-              : 'Слайдер без автоуправления: свет меряется в текущем положении. Поставьте под щель самую светлую часть сцены.'}
+        <Stack spacing={1.25}>
+          <Typography variant="body2">
+            {alternatives && applied
+              ? 'Показан расчёт по одному замеру. При смене режима проверьте, подходит ли тёмный кадр.'
+              : automated
+              ? `Каретка пройдёт между A и B${rangeMm ? ' (≈ ' + distanceLabel(rangeMm) + ')' : ''} с включённой камерой. После замера она сама вернётся в A.`
+              : 'Слайдер отключён. Замер света на месте. Поставьте под щель самую светлую часть сцены.'}
           </Typography>
-          <Typography variant="body2" color="text.secondary">
-            {sampling}, уровень сигнала {targetPercent} %, усиление не больше {maxGain} дБ.
-          </Typography>
-          {needsPoints && <Alert severity="info">Сначала задайте точки A и B.</Alert>}
+          {automated && <Typography variant="body2" color="text.secondary">
+            {mode === 'preset' && step && scale ? `Одинаковый шаг по обеим осям ≈ ${numberRu(step * scale, 3)} мм. ` : ''}
+            {mode === 'preset' && !step ? 'Без калибровки число строк берётся по ширине кадра. ' : ''}
+            {expectedLines ? `В проходе ≈ ${numberRu(expectedLines, 0)} строк. ` : ''}
+            {alternatives ? 'Сменить режим можно без повторного прохода.' : 'Время и скорость уточнятся после замера.'}
+          </Typography>}
+          {automated && blocked && !running && !flow.sliderStatus?.motion_active && <Alert severity="info">Проверьте слайдер и подтвердите точки A и B на шаге 3.</Alert>}
+          {legacyPlan && applied && <Alert severity="info">
+            Сохранён замер прежней версии. Для сравнения четырёх режимов и RGB-превью измерьте свет заново.
+          </Alert>}
+          {flow.staleRange && !running && <Alert severity="warning">Параметры прежнего прохода устарели. Повторите замер.</Alert>}
+          {!valid && <Alert severity="warning">Проверьте значения в дополнительных настройках.</Alert>}
           {error && <Alert severity="error">{error}</Alert>}
           {live?.error && <Alert severity="error">{live.error}</Alert>}
-          {running && live && (
-            <Box>
-              <Typography variant="body2">{live.message ?? STATE_LABELS[live.state]}</Typography>
-              <LinearProgress sx={{ mt: 1 }} />
-            </Box>
-          )}
-          <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
+          {live?.state === 'cancelled' && <Alert severity="info">Замер остановлен. Прежний план сохранён, если он был.</Alert>}
+          {running && <Box>
+            <Typography variant="body2">{start.isPending ? 'Подготовка…' : live?.message ?? 'Замер освещённости'}</Typography>
+            <LinearProgress sx={{ mt: 1 }} />
+          </Box>}
+          <Box>
             {!running ? (
-              <Button variant={plan ? 'outlined' : 'contained'} onClick={() => start.mutate()}
-                disabled={!sessionId || disabled || needsPoints || start.isPending}>
-                {plan ? 'Измерить заново' : automated ? 'Измерить свет · проход A ↔ B' : 'Измерить свет'}
+              <Button variant={applied ? 'outlined' : 'contained'} onClick={() => start.mutate()}
+                disabled={!flow.cameraConnected || disabled || blocked || !valid}>
+                {applied ? 'Измерить заново' : automated ? 'Измерить свет · проход A ↔ B' : 'Измерить свет'}
               </Button>
             ) : (
-              <Button variant="contained" color="error" onClick={() => cancel.mutate()} disabled={cancel.isPending}>
-                Остановить замер
-              </Button>
+              <Button variant="contained" color="error" onClick={() => flow.cancelSetup.mutate()}
+                disabled={start.isPending || flow.cancelSetup.isPending}>Остановить замер</Button>
             )}
-          </Stack>
+          </Box>
         </Stack>
       </Panel>
 
-      {plan && (
+      {applied && (
         <Stack spacing={1}>
           <Typography variant="body2">
-            Готово. Ограничивает {LIMIT_LABELS[plan.limiting_factor] ?? plan.limiting_factor}; ожидаемый уровень
-            {' '}{(plan.predicted_level * 100).toFixed(0)} % диапазона
-            {plan.metering_range_nm ? `, свет мерился по спектру ${plan.metering_range_nm[0].toFixed(0)}–${plan.metering_range_nm[1].toFixed(0)} нм` : ''}.
-            {autoApplied ? ' Параметры — в панели «Съёмка».' : ''}
+            Ожидаемый уровень сигнала — {numberRu(applied.predicted_level * 100)} % при цели {numberRu((applied.target_level ?? 0.75) * 100)} %.
+            {applied.expected_lines && bands ? ` Куб ≈ ${cubeSize(cameraSettings, applied.expected_lines, bands)} без исходной записи.` : ''}
           </Typography>
-          {plan.warnings.map((warning) => (
-            <Alert key={warning} severity="warning">{warning}</Alert>
-          ))}
-          {!autoApplied && !live?.scan_id && (
-            <Box>
-              <Button variant="outlined" onClick={() => onApply(plan)} disabled={disabled}>Применить к съёмке</Button>
-            </Box>
-          )}
+          {applied.warnings.map((warning) => <Alert key={warning} severity="warning">{warning}</Alert>)}
         </Stack>
       )}
-
-      <Disclosure title="Как подбираются параметры">
+      <Disclosure title="Параметры замера и шаг сканирования">
         <Stack spacing={1.5}>
-          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: 1.5 }}>
-            <FormControl fullWidth size="small">
-              <InputLabel>Число строк</InputLabel>
-              <Select value={samplingMode} label="Число строк" disabled={fields}
-                onChange={(event) => {
-                  setModeTouched(true)
-                  setSamplingMode(event.target.value as SamplingMode | 'square')
-                }}>
-                <MenuItem value="square" disabled={squareStep1x == null}>Квадратный пиксель</MenuItem>
-                <MenuItem value="lines">Задать число строк</MenuItem>
-                <MenuItem value="duration">Задать длительность</MenuItem>
-                <MenuItem value="step">Задать шаг слайдера</MenuItem>
-              </Select>
-            </FormControl>
-            {samplingMode === 'lines' && (
-              <TextField size="small" label="Строк в проходе" type="number" value={lines} onChange={(event) => setLines(Number(event.target.value))} disabled={fields} />
-            )}
-            {samplingMode === 'duration' && (
-              <TextField size="small" label="Длительность, с" type="number" value={duration} onChange={(event) => setDuration(Number(event.target.value))} disabled={fields} />
-            )}
-            {samplingMode === 'step' && (
-              <TextField size="small" label="Ед. координаты на строку" type="number" value={unitsPerLine} onChange={(event) => setUnitsPerLine(Number(event.target.value))} disabled={fields} />
-            )}
-            <TextField size="small" label="Целевой уровень, %" type="number" value={targetPercent} onChange={(event) => setTargetPercent(Number(event.target.value))} disabled={fields} />
-            <TextField size="small" label="Макс. усиление, дБ" type="number" value={maxGain} onChange={(event) => setMaxGain(Number(event.target.value))} disabled={fields} />
-          </Box>
-          <Typography variant="caption" color="text.secondary">
-            {squareStep1x != null
-              ? `Квадратный пиксель: шаг ${squareStep1x.toFixed(1)} ед. на строку при биннинге 1` +
-                (stageProfile?.mm_per_pixel ? `, пиксель ${stageProfile.mm_per_pixel.toFixed(4)} мм` : '') + '.'
-              : 'Масштаб «квадратный пиксель» не откалиброван: число строк задаётся вручную или длительностью.'}
-            {' '}Уровень — 99,9-й процентиль кадра от полного диапазона; экспозиция уточняется между проходами.
+          <Typography variant="body2">
+            Один кадр камеры даёт спектры вдоль щели и одну строку изображения. Расстояние между строками равно скорости
+            каретки, делённой на частоту кадров. Одинаковый шаг вдоль хода и поперёк сохраняет пропорции объектов.
           </Typography>
-          {!!live?.measurements.length && (
-            <Box sx={{ display: 'grid', gridTemplateColumns: 'auto repeat(4, minmax(0, 1fr))', columnGap: 2, rowGap: 0.5 }}>
-              <Typography variant="caption" color="text.secondary">Замер</Typography>
-              <Typography variant="caption" color="text.secondary">Экспозиция</Typography>
-              <Typography variant="caption" color="text.secondary">p99,9</Typography>
-              <Typography variant="caption" color="text.secondary">Пересвет</Typography>
-              <Typography variant="caption" color="text.secondary">Итог</Typography>
-              {live.measurements.map((item) => {
-                const level = (item.p999 - item.black_level) / Math.max(item.full_scale - item.black_level, 1)
-                return (
-                  <Box key={item.pass_index} sx={{ display: 'contents' }}>
-                    <Typography variant="body2">
-                      {item.pass_index + 1}
-                      {item.probe === 'sweep' && item.stage_to != null ? ` → ${item.stage_to}` : ''}
-                    </Typography>
-                    <Typography variant="body2">{(item.exposure_us / 1000).toFixed(2)} мс</Typography>
-                    <Typography variant="body2">{(level * 100).toFixed(1)} %</Typography>
-                    <Typography variant="body2">{(item.saturated_fraction * 100).toFixed(3)} %</Typography>
-                    <Typography variant="body2">{VERDICT_LABELS[item.verdict]}</Typography>
-                  </Box>
-                )
-              })}
-            </Box>
-          )}
+          <Typography variant="body2" color="text.secondary">
+            Размер куба зависит от числа строк, ширины и числа каналов. Меньше строк — меньше данных, но и меньше деталей
+            вдоль хода. При ручном задании шага, строк или времени пропорции могут измениться.
+          </Typography>
+          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(210px, 100%), 1fr))', gap: 1.5 }}>
+            {automated && <>
+              <FormControl size="small">
+                <InputLabel>Расчёт прохода</InputLabel>
+                <Select label="Расчёт прохода" value={mode} disabled={disabled}
+                  onChange={(e) => { setMode(e.target.value as SamplingMode | 'preset'); edit() }}>
+                  <MenuItem value="preset">По режиму съёмки</MenuItem>
+                  <MenuItem value="lines">Задать число строк</MenuItem>
+                  <MenuItem value="duration">Задать время прохода</MenuItem>
+                  <MenuItem value="step" disabled={!scale}>Задать шаг в мм</MenuItem>
+                </Select>
+              </FormControl>
+              {mode === 'lines' && <TextField size="small" label="Строк в проходе" type="number" value={lines}
+                onChange={(e) => { setLines(Number(e.target.value)); edit() }} disabled={disabled} />}
+              {mode === 'duration' && <TextField size="small" label="Время прохода, с" type="number" value={duration}
+                onChange={(e) => { setDuration(Number(e.target.value)); edit() }} disabled={disabled} />}
+              {mode === 'step' && <TextField size="small" label="Шаг вдоль хода, мм" type="number" value={stepMm}
+                slotProps={{ htmlInput: { min: 0.001, step: 0.001 } }}
+                onChange={(e) => { setStepMm(Number(e.target.value)); edit() }} disabled={disabled} />}
+            </>}
+            <TextField size="small" label="Целевой уровень, %" type="number" value={target} disabled={disabled}
+              slotProps={{ htmlInput: { min: 6, max: 95 } }}
+              onChange={(e) => { setTarget(Number(e.target.value)); edit() }} />
+            <TextField size="small" label="Макс. усиление, дБ" type="number" value={maxGain} disabled={disabled}
+              slotProps={{ htmlInput: { min: 0, max: 20, step: 0.5 } }}
+              onChange={(e) => { setMaxGain(Number(e.target.value)); edit() }} />
+          </Box>
+          <Typography variant="body2" color="text.secondary">
+            Цель — уровень сигнала, ниже которого попадают 99,9 % измерений после вычета уровня чёрного.
+            При 75 % остаётся четверть диапазона на блики и неоднородность света. Это рабочий запас, пересвет отдельных
+            точек всё ещё возможен. В режимах «Баланс» и «Быстро» программа дополнительно повышает усиление, если это позволяет ускорить проход.
+          </Typography>
+          {live?.measurements.map((item) => (
+            <Typography key={item.pass_index} variant="body2">
+              Замер {item.pass_index + 1} · {numberRu(item.exposure_us / 1000, 2)} мс · уровень{' '}
+              {numberRu(100 * (item.p999 - item.black_level) / Math.max(item.full_scale - item.black_level, 1))} % ·
+              пересвет {numberRu(item.saturated_fraction * 100, 3)} % · {VERDICT[item.verdict]}
+            </Typography>
+          ))}
         </Stack>
       </Disclosure>
     </Stack>

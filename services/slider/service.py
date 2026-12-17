@@ -395,6 +395,15 @@ class YcOnionSliderService:
             pass
         return self._status_model()
 
+    async def confirm_points(self) -> SliderStatus:
+        """Acknowledge the saved range without moving the carriage."""
+        self._ensure_connected()
+        self._ensure_no_automated_motion()
+        if self._jogging or self._point_a is None or self._point_b is None:
+            raise RuntimeError("Остановите каретку и задайте обе точки")
+        self._points_restored_at = None
+        return self._status_model()
+
     async def goto_point(self, point: str, speed: int = TRAVEL_SPEED) -> SliderStatus:
         """Drive to a stored A/B point with the firmware go-to command."""
 
@@ -422,6 +431,8 @@ class YcOnionSliderService:
         """
 
         self._ensure_connected()
+        if self._points_restored_at:
+            raise RuntimeError("Подтвердите или задайте заново точки A и B")
         if self._jogging:
             raise RuntimeError("Сначала остановите ручное перемещение слайдера")
         speed_command = int(round(speed))
@@ -606,6 +617,8 @@ class YcOnionSliderService:
             self._point_a = int(coordinate)
             self._point_b = None
         elif point == "b":
+            if self._points_restored_at:
+                raise RuntimeError("Сначала подтвердите точки или задайте A заново")
             if self._point_a is None:
                 raise RuntimeError("Сначала установите точку A")
             if abs(int(coordinate) - self._point_a) < MIN_POINT_SEPARATION:

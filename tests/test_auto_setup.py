@@ -95,7 +95,7 @@ def test_duration_mode_adds_gain_when_min_lines_force_short_exposure():
     # very dim: 100 ms gives 10 % -> needs 750 ms at 0 dB
     light = _light(100_000, 240 + 0.1 * (4095 - 240))
     plan = plan_auto_parameters(
-        _request(sampling_mode=SamplingMode.DURATION, duration_s=10, min_lines=200),
+        _request(sampling_mode=SamplingMode.DURATION, duration_s=10, min_lines=200, max_gain_db=12),
         light,
         distance_units=20_000,
     )

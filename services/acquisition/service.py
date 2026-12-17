@@ -32,7 +32,8 @@ from shared.schemas.acquisition import (
 
 from .auto_setup import AutoSetupRunner
 from .orchestrator import ScanExecutionOutcome, ScanOrchestrator
-from .planning import build_scan_plan, convert_to_manual_plan
+from .planning import build_scan_plan, check_range, convert_to_manual_plan
+from .scene_preview import matching_preview
 from .sessions import (
     SessionStore,
     dark_matches,
@@ -274,12 +275,12 @@ class AcquisitionService:
     def start_session_build(
         self, session_id: str, scan_id: str, request: SessionBuildRequest
     ) -> AcquisitionSession:
-        """Stage 2: the saved cube, reflectance from the PTFE lines by default."""
+        """Stage 2: the saved cube, optionally calibrated with a white reference."""
 
         session, scan = self._finished_scan(session_id, scan_id)
         if request.reflectance and not self._scan_dark_path(session, scan):
             raise ValueError(
-                "Для коэффициента отражения нужен тёмный кадр этой сессии с теми же настройками камеры"
+                "Для расчёта КСЯ нужен тёмный кадр этой сессии с теми же настройками камеры"
             )
         params = self._build_params(
             session,
@@ -287,8 +288,10 @@ class AcquisitionService:
             output_name=request.output_name or Path(scan.file_path).stem,
             output_format=request.output_format,
             white_lines=request.white_lines if request.reflectance else None,
-            white_from_scene=request.reflectance and request.white_lines is None,
-            illumination_field=request.reflectance,
+            white_roi=request.white_roi,
+            white_reflectance=request.white_reflectance,
+            white_from_scene=request.reflectance and request.white_lines is None and request.white_roi is None,
+            illumination_field=request.reflectance and request.white_roi is None,
             stray_light_correction=scan.dark_matches,
         )
         job_id = self._require_builds().start_build(params)
@@ -371,7 +374,7 @@ class AcquisitionService:
         session_id: str,
         request: ScanPlanRequest,
     ) -> ScanStatus:
-        session = self.get_session(session_id)
+        self.get_session(session_id)
         busy = self._busy_reason()
         if busy:
             raise RuntimeError(f"{busy}; новый скан — после завершения")
@@ -383,16 +386,24 @@ class AcquisitionService:
             await check_name(request.camera_settings.output_name)
 
         slider_status = await self._stage.get_status(refresh=True)
-        plan = build_scan_plan(request, session, slider_status)
+        # Re-check after yielding to BLE: a second client may have started a job.
+        if self._busy_reason():
+            raise RuntimeError("Камера уже занята другой операцией")
+        session = self.get_session(session_id)
+        plan = build_scan_plan(request, session, slider_status, self._profiles.load(slider_status.device_id))
         scan = ScanStatus(
             scan_id=f"scan_{uuid.uuid4().hex[:12]}",
             session_id=session_id,
             plan=plan,
+            scene_preview_id=matching_preview(plan, session.plan, slider_status.device_id),
         )
         self._scans[scan.scan_id] = scan
         settings = CaptureFingerprint.from_config(plan.camera_settings)
         self._update_session(
             session_id,
+            slider_connected=slider_status.connected,
+            slider_control_available=slider_status.control_available,
+            stage_mode=plan.stage_mode,
             scans=[
                 *session.scans,
                 SessionScan(
@@ -407,16 +418,13 @@ class AcquisitionService:
         self._publish_scan(scan, force=True)
 
         if plan.stage_mode == StageMode.AUTOMATED and not slider_status.control_available:
-            scan = scan.model_copy(
-                update={
-                    "state": ScanState.STAGE_UNAVAILABLE,
-                    "updated_at": utc_now_iso(),
-                    "recovery_actions": ["retry", "manual", "cancel"],
-                    "error": "Связь со слайдером недоступна до начала скана",
-                }
+            self._replace_scan(
+                scan.scan_id,
+                state=ScanState.STAGE_UNAVAILABLE,
+                recovery_actions=["retry", "manual", "cancel"],
+                error="Связь со слайдером недоступна до начала скана",
             )
-            self._scans[scan.scan_id] = scan
-            return scan
+            return self.get_scan(scan.scan_id)
 
         self._launch(scan.scan_id)
         return self._scans[scan.scan_id]
@@ -450,6 +458,7 @@ class AcquisitionService:
             self._replace_scan(
                 scan_id,
                 plan=convert_to_manual_plan(scan.plan),
+                scene_preview_id=None,
                 state=ScanState.PENDING,
                 recovery_actions=[],
                 error=None,
@@ -460,15 +469,24 @@ class AcquisitionService:
             if self._has_active_scan(exclude_scan_id=scan_id):
                 raise RuntimeError("Другая съёмка уже выполняется")
             status = await self._stage.get_status(refresh=True)
+            # The operator may have cancelled while the BLE status was in flight.
+            current = self.get_scan(scan_id)
+            if current.state != ScanState.STAGE_UNAVAILABLE:
+                return current
             if not status.control_available:
                 self._replace_scan(
                     scan_id,
                     error="Повторное подключение не восстановило управление слайдером",
                 )
                 return self.get_scan(scan_id)
+            check_range(status, scan.plan.stage_start, scan.plan.stage_end)
+            setup = self.get_session(scan.session_id).plan
+            if setup and setup.stage_device_id and setup.stage_device_id != (status.device_id or "unknown"):
+                raise ValueError("Для повтора нужен тот же слайдер. Отмените скан и повторите автонастройку.")
             self._replace_scan(
                 scan_id,
                 state=ScanState.PENDING,
+                scene_preview_id=matching_preview(scan.plan, self.get_session(scan.session_id).plan, status.device_id),
                 recovery_actions=[],
                 error=None,
             )
@@ -476,8 +494,27 @@ class AcquisitionService:
             return self.get_scan(scan_id)
         raise ValueError("action must be retry, manual, or cancel")
 
+    def motion_job_active(self) -> bool:
+        return self._has_active_setup() or self._has_active_scan()
+
+    def cancel_motion_jobs(self) -> None:
+        """Latch a slider stop even between sweeps, while arming or in pre-roll."""
+        for setup_id, task in self._setup_tasks.items():
+            if not task.done():
+                task.cancel()
+                if self.get_auto_setup(setup_id).state == AutoSetupState.PENDING:
+                    self._replace_setup(setup_id, state=AutoSetupState.CANCELLED, message="Автонастройка отменена")
+        for scan_id, task in self._tasks.items():
+            scan = self.get_scan(scan_id)
+            if not task.done() and scan.plan.stage_mode == StageMode.AUTOMATED:
+                task.cancel()
+                if scan.state == ScanState.PENDING:
+                    self._replace_scan(scan_id, state=ScanState.CANCELLED)
+
     async def stop_scan(self, scan_id: str) -> ScanStatus:
         scan = self.get_scan(scan_id)
+        if scan.state == ScanState.STAGE_UNAVAILABLE:
+            return await self.decide_stage_unavailable(scan_id, "cancel")
         task = self._tasks.get(scan_id)
         if task is None or task.done():
             return scan
@@ -485,7 +522,7 @@ class AcquisitionService:
         try:
             await task
         except asyncio.CancelledError:
-            pass
+            self._replace_scan(scan_id, state=ScanState.CANCELLED)
         return self.get_scan(scan_id)
 
     # ------------------------------------------------------------ auto setup
@@ -553,6 +590,8 @@ class AcquisitionService:
         if busy:
             raise RuntimeError(f"{busy}; автонастройка — после завершения")
         await self._require_camera_idle()
+        if self._busy_reason():
+            raise RuntimeError("Камера уже занята другой операцией")
         setup = AutoSetupStatus(
             setup_id=f"setup_{uuid.uuid4().hex[:12]}",
             session_id=session_id,
@@ -570,6 +609,28 @@ class AcquisitionService:
         except KeyError as exc:
             raise KeyError("Auto setup not found") from exc
 
+    def scene_preview(self, session_id: str, preview_id: str) -> bytes | None:
+        plan = self.get_session(session_id).plan
+        if plan and plan.scene_preview_id == preview_id:
+            return self._session_store.scene_preview(session_id, preview_id)
+        return None
+
+    async def select_preset(self, setup_id: str, preset: str) -> AutoSetupStatus:
+        """Reuse a successful sweep. This never issues a movement command."""
+        setup = self.get_auto_setup(setup_id)
+        plan = setup.alternatives.get(preset)
+        if setup.state != AutoSetupState.COMPLETED or not plan:
+            raise ValueError("Для этого режима нужен новый замер")
+        slider = await self._stage.get_status(refresh=False)
+        check_range(slider, plan.scan_request.stage_start, plan.scan_request.stage_end)
+        if not slider.control_available or (plan.stage_device_id and (slider.device_id or "unknown") != plan.stage_device_id):
+            raise ValueError("Подключите тот же слайдер и повторите замер")
+        if self._busy_reason() or self.get_session(setup.session_id).plan != setup.plan:
+            raise ValueError("Замер устарел или идёт съёмка. Обновите параметры.")
+        self._update_session(setup.session_id, plan=plan)
+        self._replace_setup(setup_id, plan=plan)
+        return self.get_auto_setup(setup_id)
+
     async def cancel_auto_setup(self, setup_id: str) -> AutoSetupStatus:
         setup = self.get_auto_setup(setup_id)
         task = self._setup_tasks.get(setup_id)
@@ -579,7 +640,7 @@ class AcquisitionService:
         try:
             await task
         except asyncio.CancelledError:
-            pass
+            self._replace_setup(setup_id, state=AutoSetupState.CANCELLED, message="Автонастройка отменена")
         return self.get_auto_setup(setup_id)
 
     async def _execute_auto_setup(self, setup_id: str) -> None:
@@ -600,9 +661,11 @@ class AcquisitionService:
 
         try:
             slider = await self._stage.get_status(refresh=True)
-            automated = bool(
-                slider.connected and slider.control_available and slider.points_ready
-            )
+            automated = slider.connected and request.probe_mode != "static"
+            if automated:
+                if not slider.control_available:
+                    raise ValueError("Нет управления слайдером. Проверьте соединение.")
+                check_range(slider, slider.point_a, slider.point_b)
             profile = self._profiles.load(slider.device_id)
             # The probe passes move the slider between camera calls: hold the
             # camera so no other client starts a preview or recording in a gap.
@@ -610,15 +673,23 @@ class AcquisitionService:
                 outcome = await self._auto_setup_runner.run(
                     request,
                     automated=automated,
-                    stage_start=float(slider.point_a) if slider.point_a is not None else None,
-                    stage_end=float(slider.point_b) if slider.point_b is not None else None,
+                    stage_start=float(slider.point_a) if automated and slider.point_a is not None else None,
+                    stage_end=float(slider.point_b) if automated and slider.point_b is not None else None,
                     profile=profile,
                     on_progress=on_progress,
                 )
             for motion in outcome.motions:
                 profile = self._profiles.learn_from_motion(slider.device_id, motion)
+            if outcome.scene_jpeg:
+                outcome.plan.scene_preview_id = self._session_store.save_scene_preview(
+                    setup.session_id, outcome.scene_jpeg,
+                )
+            for alternative in [outcome.plan, *outcome.alternatives.values()]:
+                alternative.setup_id = setup_id
+                alternative.scene_preview_id = outcome.plan.scene_preview_id
             self._replace_setup(
                 setup_id,
+                alternatives=outcome.alternatives,
                 state=AutoSetupState.COMPLETED,
                 message="Параметры рассчитаны",
                 measurements=outcome.measurements,
@@ -688,7 +759,16 @@ class AcquisitionService:
             updates = {"state": state, "recording": recording}
             if recording is not None:
                 updates["recording_id"] = recording.recording_id
-                updates["progress"] = scan_progress(scan.plan, recording)
+                position = None
+                if state == ScanState.ACQUIRING and scan.plan.stage_mode == StageMode.AUTOMATED:
+                    # Read the supervisor's cached position without adding BLE traffic.
+                    try:
+                        slider = await self._stage.get_status(refresh=False)
+                        if slider.control_available and slider.motion_active and slider.motion_target == scan.plan.stage_end:
+                            position = slider.coordinate
+                    except Exception:
+                        pass  # The motion supervisor handles lost control.
+                updates["progress"] = scan_progress(scan.plan, recording, state=state, stage_position=position)
             self._replace_scan(scan_id, **updates)
 
         try:

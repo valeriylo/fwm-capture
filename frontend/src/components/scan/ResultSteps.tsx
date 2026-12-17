@@ -29,12 +29,12 @@ export function ViewStep({ flow }: { flow: ScanWorkflow }) {
     queryFn: () => api.getHsiReview(result!.hsi_id),
     enabled: !!result,
   })
-  if (!result) return <Alert severity="info">Сначала соберите куб (шаг «Сборка и отражение»).</Alert>
+  if (!result) return <Alert severity="info">Сначала соберите куб (шаг «Сборка и КСЯ»).</Alert>
   const id = encodeURIComponent(result.hsi_id)
   const actions = (
     <>
       <Button variant="contained" component={RouterLink} to={`/viewer/export?hsi=${id}`}>Выгрузка</Button>
-      <Button variant="outlined" component={RouterLink} to={`/viewer?hsi=${id}`}>Открыть в просмотре</Button>
+      <Button variant="outlined" component={RouterLink} to={`/viewer?hsi=${id}`}>Открыть в архиве съёмок</Button>
     </>
   )
   return (

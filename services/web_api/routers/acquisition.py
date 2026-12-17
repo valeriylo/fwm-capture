@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from shared.schemas.acquisition import (
     AcquisitionSession,
@@ -9,6 +9,7 @@ from shared.schemas.acquisition import (
     PixelAspectRequest,
     StageProfile,
     ScanPlanRequest,
+    ScanPreset,
     ScanStatus,
     SessionBuildRequest,
     SessionDarkRequest,
@@ -17,6 +18,13 @@ from shared.schemas.acquisition import (
 
 
 router = APIRouter()
+
+
+@router.get("/capabilities")
+async def acquisition_capabilities(response: Response) -> dict[str, bool]:
+    """Capabilities of the running process, independent of the UI build on disk."""
+    response.headers["Cache-Control"] = "no-store"
+    return {"synchronized_scan": True, "white_roi": True}
 
 
 @router.post("/sessions", response_model=AcquisitionSession)
@@ -51,6 +59,19 @@ async def get_session(request: Request, session_id: str) -> AcquisitionSession:
         return request.app.state.acquisition_service.get_session(session_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/sessions/{session_id}/scene/{preview_id}", response_class=Response)
+def get_scene_preview(request: Request, session_id: str, preview_id: str) -> Response:
+    """RGB from the current auto-setup sweep, aligned with increasing stage position."""
+
+    try:
+        jpeg = request.app.state.acquisition_service.scene_preview(session_id, preview_id)
+    except KeyError:
+        jpeg = None
+    if jpeg is None:
+        raise HTTPException(status_code=404, detail="Предпросмотр сцены недоступен")
+    return Response(content=jpeg, media_type="image/jpeg", headers={"Cache-Control": "private, no-store"})
 
 
 @router.post(
@@ -100,7 +121,7 @@ def start_session_build(
     scan_id: str,
     body: SessionBuildRequest,
 ) -> AcquisitionSession:
-    """Build stage 2: the saved cube, reflectance from the chosen PTFE lines."""
+    """Build stage 2: save a cube using the selected white-reference rectangle or legacy lines."""
 
     try:
         output = getattr(request.app.state, "output_settings", None)
@@ -178,6 +199,16 @@ async def start_auto_setup(
 
     try:
         return await request.app.state.acquisition_service.start_auto_setup(session_id, body)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (RuntimeError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/auto-setups/{setup_id}/preset/{preset}", response_model=AutoSetupStatus)
+async def select_preset(request: Request, setup_id: str, preset: ScanPreset) -> AutoSetupStatus:
+    try:
+        return await request.app.state.acquisition_service.select_preset(setup_id, preset)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (RuntimeError, ValueError) as exc:

@@ -74,6 +74,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>
 }
 
+// Static assets can be rebuilt while an older Python server is still running.
+// That server silently ignores presets/ROI and falls back to a fixed motor
+// speed. Verify the live process before submitting an incompatible command.
+async function requireAcquisitionFeature(feature: 'synchronized_scan' | 'white_roi') {
+  const response = await fetch(API + '/acquisition/capabilities', { cache: 'no-store' })
+  if (response.ok && (await response.json().catch(() => null))?.[feature] === true) return
+  if (response.ok || response.status === 404) {
+    throw new Error('Сервер съёмки запущен со старым кодом. Дождитесь остановки каретки, перезапустите сервер и обновите страницу.')
+  }
+  throw new Error('Не удалось проверить совместимость сервера съёмки. Проверьте подключение.')
+}
+
 async function zifonRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 8000)
@@ -143,6 +155,7 @@ export const api = {
   stopSlider: () => request<SliderStatus>('/slider/stop', { method: 'POST' }),
   emergencyStopSlider: () =>
     request<SliderStatus>('/slider/emergency-stop', { method: 'POST' }),
+  confirmSliderPoints: () => request<SliderStatus>('/slider/confirm-points', { method: 'POST' }),
   setSliderPoint: (point: 'a' | 'b') =>
     request<SliderStatus>(`/slider/points/${point}`, { method: 'POST' }),
   gotoSliderPoint: (point: 'a' | 'b') =>
@@ -169,19 +182,25 @@ export const api = {
     request<AcquisitionSession>(`/acquisition/sessions/${sessionId}/scans/${scanId}/quicklook`, {
       method: 'POST',
     }),
-  /** Build stage 2: the saved cube, reflectance from the chosen PTFE lines. */
-  startSessionBuild: (sessionId: string, scanId: string, body: SessionBuildRequest) =>
-    request<AcquisitionSession>(`/acquisition/sessions/${sessionId}/scans/${scanId}/build`, {
+  /** Build stage 2: the saved cube, optionally calibrated on the selected white reference. */
+  startSessionBuild: async (sessionId: string, scanId: string, body: SessionBuildRequest) => {
+    if (body.white_roi) await requireAcquisitionFeature('white_roi')
+    return request<AcquisitionSession>(`/acquisition/sessions/${sessionId}/scans/${scanId}/build`, {
       method: 'POST',
       body: JSON.stringify(body),
-    }),
+    })
+  },
   getQuicklook: (jobId: string) => request<QuicklookInfo>(`/hsi/quicklook/${jobId}`),
   quicklookImageUrl: (jobId: string) => `${API}/hsi/quicklook/${jobId}/image`,
-  startScan: (sessionId: string, plan: ScanPlanRequest) =>
-    request<ScanStatus>(`/acquisition/sessions/${sessionId}/scans`, {
+  scenePreviewUrl: (sessionId: string, previewId: string) =>
+    `${API}/acquisition/sessions/${encodeURIComponent(sessionId)}/scene/${encodeURIComponent(previewId)}`,
+  startScan: async (sessionId: string, plan: ScanPlanRequest) => {
+    await requireAcquisitionFeature('synchronized_scan')
+    return request<ScanStatus>(`/acquisition/sessions/${sessionId}/scans`, {
       method: 'POST',
       body: JSON.stringify(plan),
-    }),
+    })
+  },
   getScan: (scanId: string) => request<ScanStatus>(`/acquisition/scans/${scanId}`),
   getStageProfile: () => request<StageProfile>('/acquisition/stage-profile'),
   calibratePixelAspect: (body: PixelAspectRequest) =>
@@ -189,11 +208,15 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  startAutoSetup: (sessionId: string, body: AutoSetupRequest) =>
-    request<AutoSetupStatus>(`/acquisition/sessions/${sessionId}/auto-setup`, {
+  startAutoSetup: async (sessionId: string, body: AutoSetupRequest) => {
+    await requireAcquisitionFeature('synchronized_scan')
+    return request<AutoSetupStatus>(`/acquisition/sessions/${sessionId}/auto-setup`, {
       method: 'POST',
       body: JSON.stringify(body),
-    }),
+    })
+  },
+  selectPreset: (setupId: string, preset: string) =>
+    request<AutoSetupStatus>(`/acquisition/auto-setups/${setupId}/preset/${preset}`, { method: 'POST' }),
   getAutoSetup: (setupId: string) =>
     request<AutoSetupStatus>(`/acquisition/auto-setups/${setupId}`),
   cancelAutoSetup: (setupId: string) =>

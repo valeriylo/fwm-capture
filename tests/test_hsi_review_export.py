@@ -366,3 +366,22 @@ def test_export_of_a_cube_with_a_cyrillic_name(built):
     assert response.status_code == 200
     assert "filename*=UTF-8''%D1%81%D1%86%D0%B5%D0%BD%D0%B0.zip" in response.headers["content-disposition"]
     assert zipfile.ZipFile(io.BytesIO(response.content)).namelist() == ["сцена/README.txt", "сцена/report.json"]
+
+
+def test_archive_groups_by_header_without_opening_cube(built):
+    from services.web_api.routers.files import list_hsi_files
+
+    directory = built.root / "hsi"
+    settings = SimpleNamespace(recordings_dir=built.root, hsi_dir=directory)
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(output_settings=settings)))
+    (directory / "old.tiff").write_bytes(b"not a TIFF")
+    damaged = directory / "old.hdr"
+    damaged.write_text("corrupt", encoding="utf-8")
+    entries = {entry["hsi_id"]: entry for entry in list_hsi_files(request)["files"]}
+    assert entries["scan"]["session_id"] == "session_test"
+    assert entries["scan"]["camera_start_timestamp"] == "2026-12-15T12:36:21+00:00"
+    assert "session_id" not in entries["old"]
+    # Session metadata is read from .hdr for TIFF too, after a header rewrite.
+    damaged.write_text('ENVI\ncsbs metadata = {"acquisition":{"session_id":"session_2"}}\n', encoding="utf-8")
+    entries = {entry["hsi_id"]: entry for entry in list_hsi_files(request)["files"]}
+    assert entries["old"]["session_id"] == "session_2"

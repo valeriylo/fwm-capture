@@ -4,7 +4,7 @@ import { api } from '../api/client'
 import { RIG_CALIBRATION_PROFILE, rigLaserCalibration } from '../constants/calibration'
 import { DEFAULT_CAPTURE_MODE, SCAN_BINNING_OPTIONS, SCAN_DEFAULT_PIXEL_FORMAT } from '../constants/capture'
 import type { AcquisitionSession, AutoSetupPlan, BuildJobStatus, RecordingConfig, Roi, ScanState, ScanStatus } from '../types/api'
-import { deriveSteps } from '../utils/scanSteps'
+import { deriveSteps, scanForDisplay } from '../utils/scanSteps'
 import type { StepInfo } from '../utils/scanSteps'
 import { darkMatchesSettings, usableDark } from '../utils/sessionDark'
 import { useLiveEvents } from './useLiveEvents'
@@ -46,7 +46,7 @@ const DEFAULT_SETTINGS: CaptureSettings = {
 
 /** A plan is applied once; the key tells a new auto-setup result from one already applied. */
 function planKey(sessionId: string, plan: AutoSetupPlan): string {
-  return [sessionId, plan.exposure_us, plan.gain_db, plan.mode, plan.pixel_format, plan.expected_lines ?? '', plan.stage_speed ?? ''].join('|')
+  return JSON.stringify([sessionId, plan])
 }
 
 function settingsFromPlan(previous: CaptureSettings, plan: AutoSetupPlan): CaptureSettings {
@@ -62,7 +62,7 @@ function settingsFromPlan(previous: CaptureSettings, plan: AutoSetupPlan): Captu
     pixelFormat: plan.pixel_format === 'mono8' || plan.pixel_format === 'mono16' ? plan.pixel_format : previous.pixelFormat,
     // Binning and ROI are the ones auto-setup measured with, so the scan matches the session dark.
     binningId: binning?.id ?? previous.binningId,
-    roi: planned.roi ?? previous.roi,
+    roi: planned.roi ?? null,
     maxDurationS: plan.expected_duration_s != null ? Number(plan.expected_duration_s.toFixed(2)) : previous.maxDurationS,
   }
 }
@@ -112,6 +112,7 @@ export function useScanWorkflow(hw: RigHardware) {
   const newSession = useMutation({
     mutationFn: api.createAcquisitionSession,
     onSuccess: (created) => {
+      setSetupDirty(false)
       setError(null)
       queryClient.setQueryData(sessionKey, created)
       storeSession(created)
@@ -122,7 +123,7 @@ export function useScanWorkflow(hw: RigHardware) {
   // --- rig facts -------------------------------------------------------
   const { data: calibration } = useQuery({ queryKey: ['calibration'], queryFn: api.getCalibration, staleTime: 60_000 })
   const laser = rigLaserCalibration(calibration?.profiles)
-  const { data: stageProfile } = useQuery({ queryKey: ['stage-profile'], queryFn: api.getStageProfile, retry: false })
+  const { data: stageProfile } = useQuery({ queryKey: ['stage-profile', sliderStatus?.device_id], queryFn: api.getStageProfile, retry: false })
   const rangeUnits = sliderStatus?.point_a != null && sliderStatus?.point_b != null
     ? Math.abs(sliderStatus.point_b - sliderStatus.point_a)
     : null
@@ -228,9 +229,11 @@ export function useScanWorkflow(hw: RigHardware) {
     if (TERMINAL_SCAN_STATES.has(remoteScan.state)) {
       queryClient.invalidateQueries({ queryKey: ['recordings'] })
       queryClient.invalidateQueries({ queryKey: ['recording-next-name'] })
+      queryClient.invalidateQueries({ queryKey: ['camera-status'] })
+      queryClient.invalidateQueries({ queryKey: ['slider-status'] })
     }
   }, [remoteScan, queryClient, setActive])
-  const scan = remoteScan ?? active
+  const scan = scanForDisplay(remoteScan ?? active)
   const scanOpen = !!scan && !TERMINAL_SCAN_STATES.has(scan.state)
   const cameraBusy = !!scan && CAMERA_ACTIVE_STATES.has(scan.state)
   const showScan = useCallback(async (scanId: string) => {
@@ -241,17 +244,32 @@ export function useScanWorkflow(hw: RigHardware) {
     }
   }, [setActive])
 
-  const automated = record?.stage_mode === 'automated'
-  const pointsReady = !automated || !!sliderStatus?.points_ready
+  const automated = !!sliderStatus?.connected
+  const pointsReady = !!sliderStatus && (!automated || !!sliderStatus.control_available && !!sliderStatus.points_ready
+    && !sliderStatus.points_restored_at && !sliderStatus.jogging && !sliderStatus.motion_active)
+  const staleRange = !!plan?.stage_speed && (!automated || sliderStatus?.point_a !== plan.scan_request.stage_start
+    || sliderStatus?.point_b !== plan.scan_request.stage_end || !!plan.stage_device_id && sliderStatus?.device_id !== plan.stage_device_id)
+  const [setupDirty, setSetupDirty] = useState(false)
+  const [setupId, setSetupId] = useSessionState<string | null>('scan', `setupId:${sid}`, null)
+  const cancelSetup = useMutation({
+    mutationFn: () => api.cancelAutoSetup(setupId!),
+    onSuccess: (updated) => queryClient.setQueryData(['auto-setup', updated.setup_id], updated),
+    onError: (err: Error) => setError(err.message),
+  })
   const startScan = useMutation({
     mutationFn: () => api.startScan(record!.session_id, {
       camera_settings: cameraSettings,
       capture_type: 'experimental',
-      // Speed and line count come from the auto-setup plan, unless the
-      // settings were changed by hand (then the plan no longer fits).
-      stage_speed: source === 'auto' ? plan?.stage_speed ?? null : null,
-      expected_duration_s: source === 'auto' ? plan?.expected_duration_s ?? settings.maxDurationS : settings.maxDurationS,
-      expected_frames: source === 'auto' ? plan?.expected_lines ?? null : null,
+      // Pin intent and endpoints. The server matches the current session
+      // plan and rescales the command if fps or horizontal binning changed.
+      stage_mode: automated ? 'automated' : 'manual',
+      // Include the actual command for an unchanged plan. The server still
+      // validates the device, endpoints and rate before any motion.
+      sync_from_setup: automated && !!plan?.stage_speed,
+      stage_speed: automated && source === 'auto' ? plan?.stage_speed : undefined,
+      stage_start: automated ? sliderStatus?.point_a : null,
+      stage_end: automated ? sliderStatus?.point_b : null,
+      expected_duration_s: settings.maxDurationS,
       pre_roll_s: 0.25,
       post_roll_s: 0.25,
     }),
@@ -266,7 +284,10 @@ export function useScanWorkflow(hw: RigHardware) {
   })
   const stopScan = useMutation({
     mutationFn: () => api.stopScan(scan!.scan_id),
-    onSuccess: (stopped) => setActive(stopped),
+    onSuccess: (stopped) => {
+      queryClient.setQueryData(['scan', stopped.scan_id], stopped)
+      setActive(stopped)
+    },
     onError: (err: Error) => setError(err.message),
   })
   const stageDecision = useMutation({
@@ -338,7 +359,7 @@ export function useScanWorkflow(hw: RigHardware) {
     focusConfirmed: !!sessionChecks.focus,
     autoSetupRunning,
     plan,
-    settingsOverridden: !!plan && source === 'manual',
+    settingsOverridden: !!plan && (source === 'manual' || setupDirty || staleRange),
     dark: dark
       ? darkRunning || !validDark
         ? { state: dark.state, frames: dark.frame_count ?? 0, fits: darkFits }
@@ -355,12 +376,12 @@ export function useScanWorkflow(hw: RigHardware) {
     live, error, setError, cameraConnected,
     session: record, sessionLoading: sessionQuery.isFetching, sessionError: sessionQuery.error as Error | null,
     refreshSession: sessionQuery.refetch, newSession, storeSession,
-    laser, stageProfile, rangeUnits, rangeMm,
+    laser, stageProfile, rangeUnits, rangeMm, sliderStatus,
     settings, source, editSettings, restorePlan, cameraSettings, plan, outputName, outputNameDraft, setOutputName: setChosenName,
     scan, scanOpen, cameraBusy, startScan, stopScan, stageDecision, showScan, automated, pointsReady,
     dark, validDark, darkRunning, darkFits, recordDark,
     completedScans, buildScan, buildJob, buildResult,
-    autoSetupRunning, setAutoSetupRunning, busyElsewhere, cameraFree,
+    autoSetupRunning, setAutoSetupRunning, busyElsewhere, cameraFree, staleRange, setupDirty, setSetupDirty, setupId, setSetupId, cancelSetup,
     checks: sessionChecks, confirm,
     steps,
   }

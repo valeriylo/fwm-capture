@@ -37,17 +37,16 @@ export function StageCalibrationCard({ recordings }: Props) {
     <Card>
       <CardContent>
         <Stack spacing={1.5}>
-          <Typography variant="h6">Масштаб: квадратный пиксель</Typography>
+          <Typography variant="h6">Шаг пространственной дискретизации</Typography>
           <Typography variant="body2" color="text.secondary">
-            Шаг слайдера на строку, при котором пиксель квадратный. Переделывать при смене высоты камеры
-            или рабочего расстояния, объектива или зума и при заметно другой высоте объектов. Экспозиция,
-            fps, скорость и биннинг на неё не влияют.
+            Подбор одинакового шага на объекте вдоль хода и поперёк него. Повторите калибровку при смене высоты камеры
+            или рабочего расстояния, объектива или зума и при заметно другой высоте объектов. Горизонтальный биннинг программа учтёт автоматически.
           </Typography>
 
           {calibrated ? (
             <Typography variant="body2">
-              {profile!.units_per_line!.toFixed(1)} ед./строку при биннинге 1
-              {profile?.mm_per_pixel ? ` · пиксель ${profile.mm_per_pixel.toFixed(4)} мм` : ''}
+              Масштаб 1∶1 без биннинга
+              {profile?.mm_per_pixel ? ` · шаг ${profile.mm_per_pixel.toFixed(4)} мм` : ''}
               {date ? ` · ${date}` : ''}
               {profile?.pixel_aspect_source ? ` · ${profile.pixel_aspect_source.split('/').pop()}` : ''}
             </Typography>
@@ -77,7 +76,7 @@ export function StageCalibrationCard({ recordings }: Props) {
           {calibrate.error && <Alert severity="error">{calibrate.error.message}</Alert>}
           {result && (
             <Alert severity={result.warnings.length ? 'warning' : 'success'}>
-              1 строка = {result.measurement.aspect.toFixed(3)} пикс. → шаг {result.square_units_per_line_1x.toFixed(1)} ед./строку
+              Отношение шагов вдоль и поперёк хода в исходной записи — {result.measurement.aspect.toFixed(3)}. Масштаб сохранён.
               {result.warnings.length ? ` (${result.warnings.join('; ')})` : ''}
             </Alert>
           )}

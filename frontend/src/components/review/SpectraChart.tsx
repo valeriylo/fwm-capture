@@ -1,11 +1,15 @@
-import { Box, Typography, useTheme } from '@mui/material'
-import { useState, type MouseEvent } from 'react'
+import DownloadIcon from '@mui/icons-material/Download'
+import { Alert, Box, Button, Stack, Typography, useTheme } from '@mui/material'
+import { useRef, useState, type MouseEvent } from 'react'
 import { useElementSize } from '../../hooks/useElementSize'
 import { MONO_FONT } from '../../theme'
+import { saveSpectraPng } from './saveSpectraPng'
 
 export interface SpectrumSeries {
   id: string
   label: string
+  /** Long legend for the PNG, including the position in the source cube. */
+  legend?: string
   color: string
   values: number[]
   dashed?: boolean
@@ -14,7 +18,7 @@ export interface SpectrumSeries {
 // Drawn in CSS pixels at the measured width: labels stay 11 px and lines
 // 2 px whatever the plot's size (a fixed viewBox shrank them to ~6 px).
 const LEFT = 44
-const RIGHT = 12
+const RIGHT = 18
 const TOP = 12
 const AXIS = 54 // strip, wavelength labels and the unit under the plot
 
@@ -44,7 +48,7 @@ function format(value: number, reflectance: boolean): string {
  * above the axis are drawn at the top; the hover readout gives them exactly).
  * Hovering shows every value at the nearest band.
  */
-export function SpectraChart({ wavelengths, series, reflectance, weakBelowNm, height = 280, hint }: {
+export function SpectraChart({ wavelengths, series, reflectance, weakBelowNm, height = 280, hint, hsiId, loading, probeSize }: {
   wavelengths: number[]
   series: SpectrumSeries[]
   reflectance: boolean
@@ -53,14 +57,35 @@ export function SpectraChart({ wavelengths, series, reflectance, weakBelowNm, he
   height?: number
   /** Shown under the plot while nothing is hovered. */
   hint?: string
+  hsiId: string
+  loading: boolean
+  probeSize: number
 }) {
   const theme = useTheme()
   const [hover, setHover] = useState<number | null>(null)
+  const [saveError, setSaveError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const svgRef = useRef<SVGSVGElement>(null)
   const [boxRef, box] = useElementSize<HTMLDivElement>()
   const WIDTH = Math.max(280, box.width || 560)
   const HEIGHT = height
   const PLOT_BOTTOM = HEIGHT - AXIS
-  if (wavelengths.length < 2) return null
+  if (wavelengths.length < 2) return <Alert severity="info">Для графика нужны длины волн хотя бы двух каналов.</Alert>
+  const title = reflectance ? 'Спектры КСЯ' : 'Сигнал, отсчёты'
+  const windowText = `Среднее в окне ${probeSize} × ${probeSize}`
+  const download = async () => {
+    if (!svgRef.current) return
+    setSaving(true)
+    setSaveError('')
+    try {
+      await saveSpectraPng(svgRef.current, `${title} · ${windowText}`, hsiId, series,
+        theme.palette.background.paper, theme.palette.text.primary)
+    } catch {
+      setSaveError('Не удалось создать PNG графика.')
+    } finally {
+      setSaving(false)
+    }
+  }
   const low = wavelengths[0]
   const high = wavelengths[wavelengths.length - 1]
   const xOf = (nm: number) => LEFT + ((nm - low) / (high - low)) * (WIDTH - LEFT - RIGHT)
@@ -68,7 +93,7 @@ export function SpectraChart({ wavelengths, series, reflectance, weakBelowNm, he
   const lit = (index: number) => !weakBelowNm || wavelengths[index] >= weakBelowNm
   const top = axisMax(series.flatMap((item) => item.values.filter((_value, index) => lit(index))), reflectance)
   const yOf = (value: number) => PLOT_BOTTOM - (Math.max(0, Math.min(value, top)) / top) * (PLOT_BOTTOM - TOP)
-  const tickStep = WIDTH < 380 ? 200 : 100
+  const tickStep = WIDTH < 380 ? 200 : WIDTH < 720 ? 100 : 50
   const ticks = Array.from({ length: Math.floor(high / tickStep) - Math.ceil(low / tickStep) + 1 },
     (_, index) => (Math.ceil(low / tickStep) + index) * tickStep)
   const levels = reflectance ? [0, 0.5, 1].filter((value) => value <= top) : [0, top / 2, top]
@@ -88,7 +113,14 @@ export function SpectraChart({ wavelengths, series, reflectance, weakBelowNm, he
 
   return (
     <Box ref={boxRef} sx={{ minWidth: 0 }}>
-      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} width={WIDTH} height={HEIGHT} role="img" style={{ width: '100%', height: 'auto', display: 'block' }}
+      <Stack direction="row" sx={{ alignItems: 'center', columnGap: 1, flexWrap: 'wrap', mb: 1 }}>
+        <Typography variant="subtitle2">{title}</Typography>
+        <Typography variant="caption" color="text.secondary" sx={{ flex: '1 1 auto' }}>{windowText}</Typography>
+        <Button size="small" variant="outlined" startIcon={<DownloadIcon />} onClick={download}
+          disabled={saving || loading || !series.length} aria-label="Скачать график PNG">PNG</Button>
+      </Stack>
+      {saveError && <Alert severity="error" onClose={() => setSaveError('')}>{saveError}</Alert>}
+      <svg ref={svgRef} viewBox={`0 0 ${WIDTH} ${HEIGHT}`} width={WIDTH} height={HEIGHT} role="img" style={{ width: '100%', height: 'auto', display: 'block' }}
         aria-label={`Спектры: ${series.map((item) => item.label).join(', ') || 'нет точек'}`}
         onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
         <defs>
@@ -116,8 +148,8 @@ export function SpectraChart({ wavelengths, series, reflectance, weakBelowNm, he
           <path key={item.id} d={line(item.values)} fill="none" stroke={item.color} strokeWidth={item.dashed ? 1.5 : 2}
             strokeDasharray={item.dashed ? '5 4' : undefined} strokeLinejoin="round" />
         ))}
-        {hover != null && (
-          <line x1={xOf(wavelengths[hover])} x2={xOf(wavelengths[hover])} y1={TOP} y2={PLOT_BOTTOM}
+        {hover != null && wavelengths[hover] != null && (
+          <line data-cursor="" x1={xOf(wavelengths[hover])} x2={xOf(wavelengths[hover])} y1={TOP} y2={PLOT_BOTTOM}
             stroke={theme.palette.text.secondary} strokeDasharray="3 3" />
         )}
         <rect x={LEFT} y={PLOT_BOTTOM + 6} width={WIDTH - LEFT - RIGHT} height={5} rx={2} fill="url(#spectrum-strip)" />
@@ -126,11 +158,11 @@ export function SpectraChart({ wavelengths, series, reflectance, weakBelowNm, he
             {nm}
           </text>
         ))}
-        <text x={WIDTH - RIGHT} y={HEIGHT - 4} textAnchor="end" fontSize="11" fill={theme.palette.text.secondary}>нм</text>
+        <text x={WIDTH / 2} y={HEIGHT - 6} textAnchor="middle" fontSize="11" fill={theme.palette.text.secondary}>Длина волны, нм</text>
       </svg>
       <Typography component="div" sx={{ minHeight: 22, fontFamily: MONO_FONT, fontSize: 12, color: 'text.secondary',
-        display: 'flex', flexWrap: 'wrap', columnGap: 1.5 }}>
-        {hover == null ? (
+        display: 'flex', flexWrap: 'wrap', columnGap: 1.5, overflowWrap: 'anywhere' }}>
+        {hover == null || wavelengths[hover] == null ? (
           <span>{hint ?? (series.length ? 'Наведите на график, чтобы увидеть значения' : 'Нажмите на изображение, чтобы добавить точку')}</span>
         ) : (
           <>

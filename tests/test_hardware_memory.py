@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import json
 
+import pytest
+
 from services.capture.service import CaptureService
 from services.slider.service import YcOnionSliderService
 from shared.hardware_memory import HardwareMemory
@@ -89,6 +91,15 @@ def test_slider_points_survive_a_new_session(tmp_path, fast_timing):  # noqa: F8
         status = await service.set_point("b", -95567)
         assert status.points_ready and status.points_restored_at is None
 
+    async def confirm_session():
+        service, simulator = _slider(HardwareMemory(path))
+        service._restore_points()
+        with pytest.raises(RuntimeError, match="Подтвердите"):
+            await service.goto_point("a")
+        status = await service.confirm_points()
+        assert status.points_ready and status.points_restored_at is None
+        assert simulator.commands == []
+
     async def second_session():
         service, _ = _slider(HardwareMemory(path))
         service._restore_points()
@@ -102,6 +113,7 @@ def test_slider_points_survive_a_new_session(tmp_path, fast_timing):  # noqa: F8
         assert status.points_restored_at is None and status.point_b is None
 
     asyncio.run(first_session())
+    asyncio.run(confirm_session())
     asyncio.run(second_session())
     saved = json.loads(path.read_text())["slider"]["points"][DEVICE_ID.hex().upper()]
     assert (saved["point_a"], saved["point_b"]) == (-600000, None)

@@ -159,7 +159,7 @@ export function RgbComposer({ info, renderImage, leading }: {
         <Typography variant="caption" color="text.secondary" sx={{ maxWidth: 720 }}>
           {description}
           {shownNm && choice !== 'simplified' && choice !== 'custom' ? ` R ${shownNm[0]} · G ${shownNm[1]} · B ${shownNm[2]} нм.` : ''}
-          {choice !== 'simplified' && !reflectance ? ' Без отражения: белый — 99,5-й процентиль каждого канала.' : ''}
+          {choice !== 'simplified' && !reflectance ? ' Без КСЯ за белый принят 99,5-й процентиль каждого канала.' : ''}
         </Typography>
       )}
 

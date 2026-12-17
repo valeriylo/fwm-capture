@@ -317,6 +317,8 @@ class RecordingController:
         def on_diagnostics(snapshot: dict) -> None:
             with self._lock:
                 active.diagnostics = snapshot
+                if snapshot.get("actual_fps"):
+                    active.applied_fps = float(snapshot["actual_fps"])
 
         try:
             with self._manager._lock:

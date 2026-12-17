@@ -162,8 +162,8 @@ def test_events_websocket_streams_published_events() -> None:
 # ------------------------------------------------------------------ progress and dark helpers
 
 
-def test_scan_progress_counts_frames_against_the_plan() -> None:
-    plan = _automated_plan()  # 120 expected frames
+def test_manual_scan_progress_counts_frames_against_the_plan() -> None:
+    plan = _automated_plan().model_copy(update={"stage_mode": StageMode.MANUAL})  # 120 expected frames
     recording = RecordingStatus(recording_id="r", status="recording", frame_count=30, elapsed_s=0.5, measured_fps=60)
     progress = scan_progress(plan, recording)
     assert (progress.frames, progress.fraction, progress.remaining_s) == (30, 0.25, 1.5)
@@ -174,6 +174,38 @@ def test_scan_progress_counts_frames_against_the_plan() -> None:
 
     by_time = plan.model_copy(update={"expected_frames": None, "expected_duration_s": 2.0})
     assert scan_progress(by_time, recording).fraction == 0.25
+
+
+@pytest.mark.parametrize("start,end", [(768222, 1443326), (1443326, 768222)])
+def test_late_stage_needs_confirmed_arrival_even_after_all_frames(start, end):
+    plan = _automated_plan().model_copy(update={
+        "stage_start": start, "stage_end": end, "expected_frames": 1024,
+        "expected_duration_s": 204.8, "pre_roll_s": 0.25,
+    })
+    rec = RecordingStatus(recording_id="r", status="recording", frame_count=1100, capture_elapsed_s=220.25)
+    late = scan_progress(plan, rec, state=ScanState.ACQUIRING, stage_position=start + (end - start) / 4)
+    assert late.from_position and late.frames == 1100 and late.fraction == 0.25
+    assert late.remaining_s == 660  # three times the actual travel time so far
+
+    for state in (ScanState.ACQUIRING, None):
+        lost = scan_progress(plan, rec, state=state)
+        assert not lost.from_position and lost.fraction == 0.99 and lost.remaining_s is None
+        stopped = scan_progress(plan, rec, state=state, stage_position=start)
+        assert stopped.fraction == 0 and stopped.remaining_s is None
+        waiting = scan_progress(plan, rec, state=state, stage_position=end)
+        assert waiting.fraction == 0.99 and waiting.remaining_s is None
+
+    for state in (ScanState.POST_ROLL, ScanState.PROCESSING, ScanState.COMPLETED):
+        done = scan_progress(plan, rec, state=state)
+        assert done.fraction == 1.0 and done.remaining_s == 0.0
+
+
+def test_last_moving_sample_does_not_round_to_arrival():
+    plan = _automated_plan()
+    rec = RecordingStatus(recording_id="r", status="recording", frame_count=120, capture_elapsed_s=1.999)
+    for position in (99.99, None):
+        moving = scan_progress(plan, rec, state=ScanState.ACQUIRING, stage_position=position)
+        assert moving.fraction == 0.99 and moving.remaining_s == 0.1
 
 
 def test_dark_recording_reuses_scan_settings_and_records_enough_frames() -> None:
@@ -363,6 +395,12 @@ def test_session_dark_scan_and_two_stage_build(tmp_path) -> None:
         reloaded = AcquisitionService(LeasedCapture(), FakeStage(), sessions_dir=tmp_path / "sessions")
         assert reloaded.latest_session().session_id == sid
         assert reloaded.get_session(sid).scans[0].build_job_id == "build_3"  # the last build of scan 0
+        marked = SessionBuildRequest(white_roi={"x": 5, "y": 30, "width": 201, "height": 46}, white_reflectance=0.97)
+        service.start_session_build(sid, scan.scan_id, marked)
+        _, calibrated = builds.calls[-1]
+        assert calibrated.white_roi == marked.white_roi and calibrated.white_reflectance == 0.97
+        assert not calibrated.white_from_scene and not calibrated.illumination_field
+        assert calibrated.white_lines is None and calibrated.stray_light_correction
         assert any(kind == "session" and (data["dark"] or {}).get("state") == "completed" for kind, _id, data in events.events)
         await service.shutdown()
 

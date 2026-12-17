@@ -6,6 +6,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
+from services.hsi.formats import archive_session
 from shared.paths import HSI_DIR, RECORDINGS_DIR
 from tis_camera.raw_stream import read_raw_metadata
 
@@ -82,6 +83,7 @@ def list_hsi_files(request: Request):
                     "hsi_id": path.stem,
                     "format": "tiff" if suffix in {".tiff", ".tif"} else suffix.lstrip("."),
                     "hdr_path": None,
+                    **archive_session(path),
                     "size_bytes": path.stat().st_size,
                     "modified_at": _modified_at(path),
                 }
@@ -99,6 +101,7 @@ def list_hsi_files(request: Request):
                     "hsi_id": hsi_id,
                     "format": "envi",
                     "hdr_path": str(hdr_path) if hdr_path.is_file() else None,
+                    **archive_session(path),
                     "size_bytes": path.stat().st_size,
                     "modified_at": _modified_at(path),
                 }

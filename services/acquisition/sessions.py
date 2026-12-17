@@ -9,13 +9,14 @@ scans are taken and built. The session record ties these together so that
 * the work survives a server restart: sessions are saved as JSON in
   ``data/sessions/<session_id>.json`` after every change.
 
-Only the record is persisted. Running jobs (scan, dark, build) live in the
+An optional RGB thumbnail sits beside the JSON. Running jobs (scan, dark, build) live in the
 server process; after a restart a job that was running is marked as
 interrupted (see :meth:`SessionStore.load`).
 """
 
 from __future__ import annotations
 
+import hashlib
 import math
 import os
 import re
@@ -28,6 +29,7 @@ from shared.schemas.acquisition import (
     ScanProgress,
     ScanState,
     SessionDark,
+    StageMode,
     utc_now_iso,
 )
 from shared.schemas.recording import RecordingConfig, RecordingStatus
@@ -41,6 +43,7 @@ class SessionStore:
 
     def __init__(self, directory: Path | None) -> None:
         self._dir = Path(directory) if directory is not None else None
+        self._previews: dict[str, bytes] = {}
 
     def _path(self, session_id: str) -> Path | None:
         if self._dir is None or not _SESSION_ID.match(session_id):
@@ -55,6 +58,36 @@ class SessionStore:
         temporary = path.with_suffix(".json.tmp")
         temporary.write_text(session.model_dump_json(indent=2), encoding="utf-8")
         os.replace(temporary, path)  # atomic on POSIX and Windows
+
+    def save_scene_preview(self, session_id: str, jpeg: bytes) -> str | None:
+        """One optional thumbnail per session, outside progress events and JSON."""
+
+        path = self._path(session_id)
+        if self._dir is None:
+            self._previews[session_id] = jpeg
+        elif path is not None:
+            try:
+                temporary = path.with_suffix(".jpg.tmp")
+                temporary.write_bytes(jpeg)
+                os.replace(temporary, path.with_suffix(".jpg"))
+            except OSError:
+                return None
+        else:
+            return None
+        return hashlib.sha256(jpeg).hexdigest()[:16]
+
+    def scene_preview(self, session_id: str, preview_id: str) -> bytes | None:
+        path = self._path(session_id)
+        jpeg = self._previews.get(session_id)
+        if path is not None:
+            try:
+                jpeg = path.with_suffix(".jpg").read_bytes()
+            except OSError:
+                return None
+        # A newer sweep may already have replaced this session's image.
+        if jpeg and hashlib.sha256(jpeg).hexdigest()[:16] == preview_id:
+            return jpeg
+        return None
 
     def load(self, session_id: str) -> AcquisitionSession | None:
         """Read a saved session; jobs that were running are marked interrupted."""
@@ -144,13 +177,18 @@ def dark_recording_config(settings: RecordingConfig, frames: int, now: str | Non
     )
 
 
-def scan_progress(plan: ScanPlan, recording: RecordingStatus) -> ScanProgress:
-    """Frames so far, fraction done and time left while the camera records.
+def scan_progress(
+    plan: ScanPlan,
+    recording: RecordingStatus,
+    *,
+    state: ScanState | None = None,
+    stage_position: float | None = None,
+) -> ScanProgress:
+    """Report recorded frames separately from physical progress between A and B.
 
-    The expected frame count comes from the plan (auto-setup: one frame per
-    scan line between A and B). Pre- and post-roll add a few frames, so the
-    fraction is capped at 1 and the time left is approximate to ~1 s.
-    Without an expected count, the planned duration is used instead.
+    Only the orchestrator's transition out of motion confirms arrival at B.
+    Without stage feedback estimate travel from elapsed capture time, excluding
+    pre-roll. Manual recordings use the frame count or planned duration.
     """
 
     frames = int(recording.frame_count)
@@ -159,7 +197,39 @@ def scan_progress(plan: ScanPlan, recording: RecordingStatus) -> ScanProgress:
         plan.camera_settings.mode
     )
     fraction = remaining = None
-    if plan.expected_frames:
+    from_position = False
+    if plan.stage_mode == StageMode.AUTOMATED:
+        duration = plan.expected_duration_s
+        if not duration and plan.expected_frames and fps:
+            duration = plan.expected_frames / fps
+        travel_s = max(0.0, elapsed - plan.pre_roll_s)
+        if state in {ScanState.POST_ROLL, ScanState.PROCESSING, ScanState.COMPLETED}:
+            fraction = 1.0
+            remaining = 0.0
+        elif state is not None and state != ScanState.ACQUIRING:
+            fraction = 0.0
+            if state not in {ScanState.CANCELLED, ScanState.FAILED}:
+                remaining = duration
+        elif stage_position is not None:
+            assert plan.stage_start is not None and plan.stage_end is not None
+            position = (stage_position - plan.stage_start) / (plan.stage_end - plan.stage_start)
+            fraction = max(0.0, min(0.99, position))
+            from_position = True
+            # A position at B may arrive before the controller confirms a
+            # stop. The remaining time then depends on the acknowledgement.
+            if position < 1.0:
+                if duration and travel_s < duration:
+                    remaining = duration * (1.0 - max(0.0, position))
+                elif position > 0.0 and travel_s > 0.0:
+                    # After the predicted end, use the observed mean speed.
+                    remaining = travel_s * (1.0 - position) / position
+        elif duration:
+            fraction = min(0.99, travel_s / duration)
+            if travel_s < duration:
+                remaining = duration - travel_s
+        if remaining is not None and remaining > 0.0:
+            remaining = max(0.1, remaining)  # rounding must not show zero during motion
+    elif plan.expected_frames:
         fraction = min(1.0, frames / plan.expected_frames)
         if fps:
             remaining = max(0.0, (plan.expected_frames - frames) / fps)
@@ -172,6 +242,7 @@ def scan_progress(plan: ScanPlan, recording: RecordingStatus) -> ScanProgress:
         elapsed_s=round(elapsed, 2),
         remaining_s=round(remaining, 1) if remaining is not None else None,
         fraction=round(fraction, 4) if fraction is not None else None,
+        from_position=from_position,
     )
 
 

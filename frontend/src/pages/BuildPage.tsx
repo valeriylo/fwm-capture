@@ -191,9 +191,9 @@ export function BuildPage() {
             {darkMode === 'file' && (!darkPath || darkPath === sourcePath) && <Typography variant="caption" color="text.secondary">Выберите отдельную запись с закрытым объективом.</Typography>}
 
             <FormControl fullWidth disabled={!hasDark}>
-              <InputLabel>Белый эталон (PTFE)</InputLabel>
-              <Select value={white} label="Белый эталон (PTFE)" onChange={(e) => setWhite(e.target.value)}>
-                <MenuItem value="scene">PTFE в этой записи (строки без объектов)</MenuItem>
+              <InputLabel>Белый эталон</InputLabel>
+              <Select value={white} label="Белый эталон" onChange={(e) => setWhite(e.target.value)}>
+                <MenuItem value="scene">Найти полосу эталона в записи</MenuItem>
                 <MenuItem value="none">
                   <em>Без белого эталона (сырые отсчёты)</em>
                 </MenuItem>
@@ -208,10 +208,12 @@ export function BuildPage() {
             </FormControl>
             <Typography variant="caption" color="text.secondary">
               {!hasDark
-                ? 'Коэффициент отражения считается при заданном тёмном токе (запись с крышкой на объективе при тех же экспозиции, усилении и ROI).'
+                ? 'Для оценки коэффициента спектральной яркости (КСЯ) нужен тёмный кадр с теми же экспозицией, усилением и областью сенсора.'
                 : white === 'none'
                   ? 'Куб = отсчёты минус тёмный ток.'
-                  : 'Куб = коэффициент отражения × 10000 (uint16): (сигнал − рассеянный свет − тёмный) / ((PTFE − тёмный) × карта освещённости) × 0.99. Для «PTFE в этой записи» нужны полоса чистого PTFE по всей ширине линии в начале или конце прохода и полоса PTFE вдоль всего прохода рядом с объектами (по ней строится карта освещённости).'}
+                  : white === 'scene'
+                    ? 'Автопоиск предполагает белую полосу на всю ширину щели и белый фон вдоль прохода для карты освещения. Яркие объекты могут исказить результат. Выбрать область вручную можно на шаге «Сборка и КСЯ».'
+                    : 'Для оценки КСЯ нужна запись белого эталона при тех же условиях. Принятый КСЯ эталона равен 0,99 во всех каналах.'}
             </Typography>
 
             <FormControlLabel
@@ -294,7 +296,7 @@ export function BuildPage() {
             {job.error && <Alert severity="error" sx={{ mt: 2 }}>{job.error}</Alert>}
             {job.status === 'completed' && (
               <Button sx={{ mt: 2 }} variant="outlined" onClick={() => openResult.mutate()}>
-                Открыть в просмотре
+                Открыть в архиве съёмок
               </Button>
             )}
           </CardContent>

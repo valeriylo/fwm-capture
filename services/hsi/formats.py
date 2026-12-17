@@ -5,6 +5,7 @@ import math
 import os
 import re
 import tempfile
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -129,6 +130,29 @@ def _read_metadata(path: Path) -> dict[str, Any]:
             raise ValueError("HSI metadata JSON must contain an object")
         return metadata
     raise ValueError(f"Unsupported HSI metadata extension: {path.suffix}")
+
+
+@lru_cache(maxsize=512)
+def _session_fields(sidecar: Path, mtime_ns: int, size: int) -> dict[str, str]:
+    """Cache only the archive labels. Never retain the telemetry or white mask."""
+    acquisition = _read_metadata(sidecar).get("acquisition")
+    if not isinstance(acquisition, dict):
+        return {}
+    return {key: acquisition[key] for key in ("session_id", "camera_start_timestamp")
+            if isinstance(acquisition.get(key), str)}
+
+
+def archive_session(path: Path) -> dict[str, str]:
+    """Group built cubes without reading raster data or failing on old/damaged headers."""
+    try:
+        sidecar = _find_metadata(path)
+        if sidecar is not None:
+            stat = sidecar.stat()
+            if stat.st_size <= 2 * 1024 * 1024:
+                return _session_fields(sidecar, stat.st_mtime_ns, stat.st_size)
+    except (OSError, ValueError, RecursionError):
+        pass
+    return {}
 
 
 def _validate_shape(data: np.ndarray, metadata: dict[str, Any]) -> None:

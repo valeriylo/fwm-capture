@@ -1,19 +1,28 @@
+import { useQuery } from '@tanstack/react-query'
+import { api } from '../../api/client'
+import { distanceLabel, numberRu, timeLabel } from '../../utils/passEstimate'
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import { Alert, Box, Button, Stack, ToggleButton, ToggleButtonGroup, Typography, useTheme } from '@mui/material'
 import { JOG_SPEEDS } from '../../hooks/useRigHardware'
 import type { JogSpeedId, RigHardware } from '../../hooks/useRigHardware'
-import type { SliderStatus } from '../../types/api'
+import type { SliderStatus, StageProfile } from '../../types/api'
 import { MONO_FONT } from '../../theme'
 import { Panel } from '../scan/StepFrame'
 
 /** Jogging, coordinate, A and B (moved from pages/ConnectionPage.tsx: SliderSetup). */
 export function SliderPointsPanel({ hw }: { hw: RigHardware }) {
   const status = hw.sliderStatus
+  const { data: profile } = useQuery({
+    queryKey: ['stage-profile', status?.device_id], queryFn: api.getStageProfile, enabled: !!status?.connected,
+  })
   if (!status?.connected) return <Alert severity="info">Слайдер не подключён (шаг «Оборудование»).</Alert>
   return (
     <SliderPoints
       status={status}
+      profile={profile}
+      sliderError={hw.sliderError}
+      onConfirm={() => hw.confirmPoints.mutate()}
       pointPending={hw.setPoint.isPending}
       gotoPending={hw.gotoPoint.isPending}
       jogSpeedId={hw.jogSpeedId}
@@ -29,6 +38,9 @@ export function SliderPointsPanel({ hw }: { hw: RigHardware }) {
 
 interface SliderPointsProps {
   status: SliderStatus
+  profile?: StageProfile
+  sliderError: string | null
+  onConfirm: () => void
   pointPending: boolean
   gotoPending: boolean
   jogSpeedId: JogSpeedId
@@ -41,7 +53,7 @@ interface SliderPointsProps {
 }
 
 function SliderPoints({
-  status,
+  status, profile, sliderError, onConfirm,
   pointPending,
   gotoPending,
   jogSpeedId,
@@ -65,7 +77,13 @@ function SliderPoints({
 
   const restored = !!status.points_restored_at && status.point_a != null
   const span = status.point_a != null && status.point_b != null ? Math.abs(status.point_b - status.point_a) : null
-  const gotoBlocked = !movementReady || gotoPending || status.jogging
+  const gotoBlocked = !movementReady || gotoPending || status.jogging || restored
+  const scale = profile?.mm_per_unit
+  const distance = span && scale ? distanceLabel(span * scale) : null
+  const offset = scale && status.coordinate != null && status.point_a != null
+    ? distanceLabel(Math.abs(status.coordinate - status.point_a) * scale) : null
+  const ratio = profile?.velocity_ratio ?? 1
+  const destination = status.motion_target === status.point_a ? 'A' : status.motion_target === status.point_b ? 'B' : null
 
   const pointColumn = (point: 'a' | 'b') => {
     const value = point === 'a' ? status.point_a : status.point_b
@@ -76,14 +94,14 @@ function SliderPoints({
         <Stack direction="row" spacing={1} sx={{ alignItems: 'baseline' }}>
           <Typography sx={{ fontWeight: 600, width: 18 }}>{name}</Typography>
           <Typography sx={{ fontFamily: MONO_FONT, color: value == null ? 'text.secondary' : 'text.primary' }}>
-            {value == null ? 'не задана' : formatUnits(value)}
+            {value == null ? 'не задана' : point === 'a' ? 'начало' : distance ? `≈ ${distance} от A` : 'конец'}
           </Typography>
         </Stack>
         <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
           <Button size="small" variant={primary ? 'contained' : 'outlined'} onClick={() => onSetPoint(point)}
             disabled={point === 'a'
-              ? status.coordinate == null || pointPending || status.jogging
-              : !canSetB || pointPending || status.jogging}>
+              ? !movementReady || status.coordinate == null || pointPending || status.jogging
+              : restored || !movementReady || !canSetB || pointPending || status.jogging}>
             {value == null ? `Задать ${name} здесь` : `Заменить ${name} текущей`}
           </Button>
           {status.points_ready && (
@@ -96,10 +114,11 @@ function SliderPoints({
 
   return (
     <Stack spacing={2.5}>
+      {sliderError && <Alert severity="error">{sliderError}</Alert>}
       {status.error && <Alert severity="warning">{status.error}</Alert>}
       {status.motion_active && (
         <Alert severity="info">
-          Слайдер выполняет автоматическое перемещение{status.motion_target != null ? ` к ${formatUnits(status.motion_target)}` : ''}.
+          Слайдер выполняет автоматическое перемещение{destination ? ` к ${destination}` : ''}.
           Ручное управление заблокировано; СТОП доступен.
         </Alert>
       )}
@@ -112,22 +131,31 @@ function SliderPoints({
       {restored && (
         <Alert severity="warning">
           A и B восстановлены из прошлой сессии ({formatSavedAt(status.points_restored_at!)}) и не проверены.
-          {restoredOutside ? ' Каретка сейчас вне A–B.' : ''} Если мотор выключали или каретку двигали руками, координаты
-          могли сдвинуться: подведите каретку к началу объекта стрелками и сравните с A, прежде чем нажимать «Перейти в A/B».
+          {restoredOutside ? ' Каретка сейчас вне A–B.' : ''} Если мотор выключали или каретку двигали руками, задайте обе точки заново.
+          {status.points_ready && <Box sx={{ mt: 1 }}><Button size="small" variant="outlined" color="inherit"
+            disabled={!movementReady || status.jogging} onClick={onConfirm}>Точки проверены · без движения</Button></Box>}
         </Alert>
       )}
 
-      {status.point_a != null && <PassRail a={status.point_a} b={status.point_b} carriage={status.coordinate} />}
+      {status.point_a != null && status.point_b != null && (
+        <PassRail a={status.point_a} b={status.point_b} carriage={status.coordinate} distance={distance} />
+      )}
 
       <Panel>
         <Stack spacing={2}>
           <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
             <Typography variant="body2" color="text.secondary">Каретка</Typography>
-            <Typography sx={{ fontFamily: MONO_FONT, minWidth: 96 }}>{status.coordinate != null ? formatUnits(status.coordinate) : '—'}</Typography>
+            <Typography sx={{ fontFamily: MONO_FONT, minWidth: 96 }}>{offset ? `≈ ${offset} от A` : status.jogging ? 'в движении' : '—'}</Typography>
             <Box sx={{ flex: 1 }} />
             <ToggleButtonGroup size="small" exclusive value={jogSpeedId} disabled={status.jogging}
               onChange={(_event, value) => value && onJogSpeedChange(value)} aria-label="Скорость стрелок">
-              {JOG_SPEEDS.map((item) => <ToggleButton key={item.id} value={item.id} sx={{ px: 1.25 }}>{item.label}</ToggleButton>)}
+              {JOG_SPEEDS.map((item) => (
+                <ToggleButton key={item.id} value={item.id} sx={{ px: 1.25, flexDirection: 'column', lineHeight: 1.45 }}>
+                  {item.label}
+                  {scale && <Typography variant="caption">{numberRu(item.speed * ratio * scale, 2)} мм/с</Typography>}
+                  {span && <Typography variant="caption">≈ {timeLabel(span / (item.speed * ratio))}</Typography>}
+                </ToggleButton>
+              ))}
             </ToggleButtonGroup>
           </Stack>
           <Stack direction="row" spacing={1.5}>
@@ -155,7 +183,9 @@ function SliderPoints({
             </Button>
           </Stack>
           <Typography variant="caption" color="text.secondary">
-            Удерживайте стрелку — каретка едет, отпустите — останавливается. Если смотреть на мотор, A слева, B справа.
+            Удерживайте стрелку для движения, отпустите для остановки. Время под кнопками — оценка ручного прохода A–B.
+            Скорость записи рассчитывается отдельно при автонастройке.
+            {!scale && ' Для расстояния в см откалибруйте масштаб по карте.'}
           </Typography>
         </Stack>
       </Panel>
@@ -168,7 +198,7 @@ function SliderPoints({
           </Box>
           <Typography variant="caption" color="text.secondary">
             {status.points_ready
-              ? `Проход ${formatUnits(span ?? 0)} ед. Новая точка A сбрасывает B.`
+              ? 'Новая точка A сбрасывает B. Проход возможен в обе стороны.'
               : status.point_a == null
                 ? 'Подведите каретку к началу объекта и задайте A.'
                 : 'Подведите каретку к концу объекта и задайте B. Новая точка A сбрасывает B.'}
@@ -184,21 +214,14 @@ function SliderPoints({
  * whichever way the coordinate grows), with the carriage on it. Outside
  * the pass the carriage is pinned to the edge and marked.
  */
-function PassRail({ a, b, carriage }: { a: number; b: number | null; carriage: number | null }) {
+function PassRail({ a, b, carriage, distance }: { a: number; b: number; carriage: number | null; distance: string | null }) {
   const theme = useTheme()
-  if (b == null) {
-    return (
-      <Typography variant="body2" color="text.secondary">
-        A {formatUnits(a)}{carriage != null ? ` · каретка в ${formatUnits(Math.abs(carriage - a))} ед. от A` : ''}
-      </Typography>
-    )
-  }
   const length = b - a
   const at = carriage == null || length === 0 ? null : (carriage - a) / length
   const outside = at != null && (at < -0.01 || at > 1.01)
   const left = at == null ? null : Math.max(0, Math.min(1, at)) * 100
   return (
-    <Box role="img" aria-label={`Проход от A ${formatUnits(a)} до B ${formatUnits(b)}${carriage != null ? `, каретка ${formatUnits(carriage)}` : ''}`}>
+    <Box role="img" aria-label={`Проход A → B ${distance ?? ''}`}>
       <Box sx={{ position: 'relative', height: 28, mx: 1 }}>
         <Box sx={{ position: 'absolute', left: 0, right: 0, top: 13, height: 2, bgcolor: 'divider' }} />
         <Box sx={{ position: 'absolute', left: 0, right: 0, top: 12, height: 4, borderRadius: 2, bgcolor: 'primary.main', opacity: 0.45 }} />
@@ -212,18 +235,14 @@ function PassRail({ a, b, carriage }: { a: number; b: number | null; carriage: n
         )}
       </Box>
       <Stack direction="row" sx={{ fontFamily: MONO_FONT, fontSize: 12, color: 'text.secondary', mt: 0.5 }}>
-        <Box component="span">A {formatUnits(a)}</Box>
+        <Box component="span">A</Box>
         <Box component="span" sx={{ flex: 1, textAlign: 'center', color: outside ? 'warning.main' : 'text.secondary' }}>
-          {carriage == null ? '' : outside ? `каретка вне прохода: ${formatUnits(carriage)}` : `каретка ${formatUnits(carriage)}`}
+          {distance && `≈ ${distance} · `}{left == null ? 'A → B' : outside ? 'каретка вне прохода' : `пройдено ${Math.round(left)} %`}
         </Box>
-        <Box component="span">B {formatUnits(b)}</Box>
+        <Box component="span">B</Box>
       </Stack>
     </Box>
   )
-}
-
-function formatUnits(value: number): string {
-  return Math.round(value).toLocaleString('ru-RU')
 }
 
 function formatSavedAt(value: string): string {

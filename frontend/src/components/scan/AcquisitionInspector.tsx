@@ -2,6 +2,7 @@ import { Box, Button, FormControl, InputLabel, MenuItem, Select, Stack, TextFiel
 import { useState } from 'react'
 import { PIXEL_FORMAT_OPTIONS, RECORDING_FPS_MODES, SCAN_BINNING_OPTIONS, fpsFromMode } from '../../constants/capture'
 import type { BinningId, ScanWorkflow } from '../../hooks/useScanWorkflow'
+import { cubeSize, distanceLabel, numberRu, speedLabel, timeLabel } from '../../utils/passEstimate'
 import { MONO_FONT } from '../../theme'
 
 const SOURCE_LABELS = {
@@ -36,7 +37,14 @@ export function AcquisitionInspector({ flow }: { flow: ScanWorkflow }) {
   const roi = settings.roi
   const rows = laser?.derived.rows_for_range
   const pixelMm = stageProfile?.mm_per_pixel ? stageProfile.mm_per_pixel * binning.horizontal : null
-  const planned = source === 'auto' ? plan : null
+  const planned = !flow.staleRange && flow.automated && plan?.stage_speed ? plan : null
+  const scale = binning.horizontal / (planned?.scan_request.camera_settings.binning?.horizontal ?? 1)
+  const fps = fpsFromMode(settings.mode)
+  const count = planned?.expected_lines ? Math.max(1, Math.round(planned.expected_lines / scale))
+    : flow.automated && flow.rangeUnits && stageProfile?.units_per_line ? Math.round(flow.rangeUnits / (stageProfile.units_per_line * binning.horizontal)) : null
+  const duration = flow.staleRange ? null : count ? count / fps : settings.maxDurationS
+  const recordingName = flow.scanOpen ? flow.scan?.plan.camera_settings.output_name : flow.outputName
+  const bands = planned?.metering_rows && source === 'auto' ? planned.metering_rows[1] - planned.metering_rows[0] : null
 
   return (
     <Stack spacing={2} component="aside" aria-label="Параметры съёмки">
@@ -57,11 +65,14 @@ export function AcquisitionInspector({ flow }: { flow: ScanWorkflow }) {
           <Row name="Частота кадров" value={`${fpsFromMode(settings.mode)} fps`} />
           <Row name="Биннинг" value={`${binning.horizontal} × ${binning.vertical}`} />
           <Row name="Разрядность" value={settings.pixelFormat === 'mono16' ? '16 бит' : '8 бит, MJPEG'} />
-          {pixelMm != null && <Row name="Пиксель" value={`${pixelMm.toFixed(3)} мм`} />}
-          {planned?.expected_lines != null && <Row name="Строк в проходе" value={String(planned.expected_lines)} />}
-          {planned?.expected_duration_s != null && <Row name="Длительность" value={`${planned.expected_duration_s.toFixed(1)} с`} />}
-          {planned?.stage_speed != null && <Row name="Скорость слайдера" value={`${planned.stage_speed} ед./с`} />}
-          <Row name="Имя файла" value={flow.outputName ?? '—'} />
+          {pixelMm != null && <Row name="Шаг поперёк" value={`${numberRu(pixelMm, 3)} мм`} />}
+          {flow.automated && flow.rangeMm != null && <Row name="Проход A → B" value={`≈ ${distanceLabel(flow.rangeMm)}`} />}
+          {!!count && !!flow.rangeMm && <Row name="Шаг вдоль хода" value={`${numberRu(flow.rangeMm / count, 3)} мм`} />}
+          {!!count && <Row name="Строк в проходе" value={numberRu(count, 0)} />}
+          {!!duration && <Row name="Время прохода" value={`≈ ${timeLabel(duration)}`} />}
+          {!!duration && !!flow.rangeMm && flow.automated && <Row name="Скорость" value={`≈ ${speedLabel(flow.rangeMm, duration)}`} />}
+          {!!count && !!bands && <Row name="Куб, без записи" value={`≈ ${cubeSize(flow.cameraSettings, count, bands)}`} />}
+          <Row name="Имя файла" value={recordingName ?? '—'} />
         </Box>
       ) : (
         <Stack spacing={1.5}>
@@ -93,7 +104,7 @@ export function AcquisitionInspector({ flow }: { flow: ScanWorkflow }) {
           <TextField size="small" label="Имя файла" value={flow.outputNameDraft}
             onChange={(event) => flow.setOutputName(event.target.value)} disabled={locked}
             helperText="Не меняет параметры съёмки. Пусто — следующее свободное имя." />
-          {!planned && (
+          {!count && (
             <TextField size="small" label="Длительность прохода, с (пусто — до «Стоп»)" type="number"
               value={settings.maxDurationS ?? ''} disabled={locked}
               onChange={(event) => editSettings({ maxDurationS: event.target.value === '' ? null : Number(event.target.value) })} />
@@ -124,7 +135,7 @@ export function AcquisitionInspector({ flow }: { flow: ScanWorkflow }) {
           </Stack>
           {plan && source === 'manual' && (
             <Typography variant="caption" color="warning.main">
-              Изменено после автонастройки: скорость слайдера и число строк из плана не используются, проход идёт до «Стоп» или заданной длительности. Тёмный кадр нужен с этими же настройками.
+              Скорость пересчитывается по частоте кадров и горизонтальному биннингу. После смены экспозиции или усиления проверьте тёмный кадр.
             </Typography>
           )}
         </Stack>
@@ -132,7 +143,7 @@ export function AcquisitionInspector({ flow }: { flow: ScanWorkflow }) {
 
       {rows && roi && (
         <Typography variant="caption" color="text.secondary">
-          Строки сенсора {roi.y}–{roi.y + roi.height}; спектр 400–1000 нм — строки {Math.round(rows[0])}–{Math.round(rows[1])}.
+          Область сенсора по Y от {roi.y} до {roi.y + roi.height - 1}. Спектр 400–1000 нм занимает строки {Math.round(rows[0])}–{Math.round(rows[1])}.
         </Typography>
       )}
     </Stack>

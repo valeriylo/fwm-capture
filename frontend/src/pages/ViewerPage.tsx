@@ -7,6 +7,7 @@ import { CubeReview } from '../components/review/CubeReview'
 import { ShellSlot } from '../components/shell/ShellSlots'
 import { useSessionState } from '../hooks/useSessionState'
 import { MONO_FONT } from '../theme'
+import type { FileEntry } from '../types/api'
 
 function shortDate(iso?: string | null): string {
   if (!iso) return ''
@@ -14,8 +15,18 @@ function shortDate(iso?: string | null): string {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 }
 
+/** Identify a session by its earliest available scan, keeping the complete ID on hover. */
+function sessionLabel(id: string, entries: FileEntry[]): string {
+  if (!id) return 'Без данных о сессии'
+  const first = entries.map((entry) => Date.parse(entry.camera_start_timestamp ?? '')).filter(Number.isFinite)
+  const date = first.length ? new Date(Math.min(...first)).toLocaleString('ru-RU', {
+    day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit',
+  }) : id.slice(-6)
+  return `Сессия · ${date}`
+}
+
 /**
- * «Просмотр» (milestone 5): any built cube. Sidebar: cubes, newest first.
+ * «Архив съёмок»: any built cube. Sidebar: grouped by session, newest first.
  * Main: the cube workspace (components/review/CubeReview) — image, probe
  * points, spectra and how the cube was made, a check per part
  * (services/hsi/review.py). Export is its own screen (pages/ExportPage).
@@ -30,6 +41,15 @@ export function ViewerPage() {
       .sort((a, b) => (b.modified_at ?? '').localeCompare(a.modified_at ?? '')),
     [files.data],
   )
+  const groups = useMemo(() => {
+    const sessions = new Map<string, FileEntry[]>()
+    for (const cube of cubes) {
+      const id = cube.session_id || ''
+      if (!sessions.has(id)) sessions.set(id, [])
+      sessions.get(id)!.push(cube)
+    }
+    return Array.from(sessions.entries())
+  }, [cubes])
   const fromUrl = params.get('hsi')
   const activeId = fromUrl || (cubes.some((cube) => cube.hsi_id === remembered) ? remembered : cubes[0]?.hsi_id) || ''
   const active = cubes.find((cube) => cube.hsi_id === activeId)
@@ -39,7 +59,7 @@ export function ViewerPage() {
 
   const review = useQuery({
     // A rebuild under the same name changes the file time.
-    queryKey: ['hsi-review', activeId, active?.modified_at],
+    queryKey: ['hsi-review', activeId, active?.path, active?.modified_at],
     queryFn: () => api.getHsiReview(activeId),
     enabled: !!activeId,
   })
@@ -48,19 +68,29 @@ export function ViewerPage() {
     <>
       <ShellSlot slot="sidebar">
         <Box component="nav" aria-label="Кубы" sx={{ display: 'flex', flexDirection: 'column', gap: 0.25, pl: 1.75 }}>
-          {cubes.map((cube) => {
-            const on = cube.hsi_id === activeId
-            return (
-              <ButtonBase key={cube.path} onClick={() => setParams({ hsi: cube.hsi_id ?? '' })} aria-current={on ? 'true' : undefined}
-                sx={{ justifyContent: 'flex-start', gap: 1, minHeight: 30, px: 1, borderRadius: 1, textAlign: 'left',
-                  bgcolor: on ? 'action.selected' : 'transparent', '&:hover': { bgcolor: 'action.hover' } }}>
-                <Typography noWrap sx={{ flex: 1, minWidth: 0, fontSize: 13, color: on ? 'text.primary' : 'text.secondary', fontWeight: on ? 500 : 400 }}>
-                  {cube.hsi_id}
-                </Typography>
-                <Typography sx={{ flex: 'none', fontFamily: MONO_FONT, fontSize: 11, color: 'text.secondary' }}>{shortDate(cube.modified_at)}</Typography>
-              </ButtonBase>
-            )
-          })}
+          {groups.map(([id, entries]) => (
+            <Box key={id}>
+              <Typography variant="caption" color="text.secondary" component="p" title={id} sx={{ px: 1, mt: 1, mb: 0.25, fontWeight: 600 }}>
+                {sessionLabel(id, entries)}
+              </Typography>
+              {entries.map((cube) => {
+                const on = cube.hsi_id === activeId
+                return (
+                  <ButtonBase key={cube.path} onClick={() => setParams({ hsi: cube.hsi_id ?? '' })} aria-current={on ? 'true' : undefined}
+                    title={cube.name}
+                    sx={{ justifyContent: 'flex-start', width: '100%', gap: 1, minHeight: 30, px: 1, borderRadius: 1, textAlign: 'left',
+                      bgcolor: on ? 'action.selected' : 'transparent', '&:hover': { bgcolor: 'action.hover' } }}>
+                    <Typography noWrap sx={{ flex: 1, minWidth: 0, fontSize: 13, color: on ? 'text.primary' : 'text.secondary', fontWeight: on ? 500 : 400 }}>
+                      {cube.hsi_id}
+                    </Typography>
+                    <Typography sx={{ flex: 'none', fontFamily: MONO_FONT, fontSize: 11, color: 'text.secondary' }}>
+                      {shortDate(cube.camera_start_timestamp ?? cube.modified_at)}
+                    </Typography>
+                  </ButtonBase>
+                )
+              })}
+            </Box>
+          ))}
         </Box>
       </ShellSlot>
       <ShellSlot slot="header">
@@ -76,7 +106,7 @@ export function ViewerPage() {
 
       <Box sx={{ minWidth: 0, p: { xs: 2, md: 3 } }}>
         {files.isSuccess && !cubes.length && (
-          <Alert severity="info">Собранных кубов нет. Соберите скан на шаге «Сборка и отражение».</Alert>
+          <Alert severity="info">Собранных кубов нет. Соберите скан на шаге «Сборка и КСЯ».</Alert>
         )}
         {files.error && <Alert severity="error">{files.error.message}</Alert>}
         {review.isPending && activeId && <LinearProgress />}

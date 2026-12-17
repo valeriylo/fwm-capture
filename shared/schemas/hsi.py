@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
@@ -10,6 +11,30 @@ class Roi(BaseModel):
     y: int = 0
     width: int
     height: int
+
+
+class WhiteRoi(BaseModel):
+    """Rectangle on the unrotated, motion-trimmed quicklook, in pixels.
+
+    X is across the slit and Y along the pass. A partial-width rectangle
+    limits the output cube to the supported samples along the entire pass.
+    """
+
+    x: int = Field(ge=0)
+    y: int = Field(ge=0)
+    width: int = Field(gt=0)
+    height: int = Field(gt=0)
+    threshold: int = Field(0, ge=0, le=255, description="Minimum preview brightness used to draw the selection")
+    mask: str | None = Field(None, description="Selected pixels, row-major packed bits (MSB first), Base64")
+
+    @model_validator(mode="after")
+    def check_mask(self):
+        if self.mask is not None:
+            if len(base64.b64decode(self.mask, validate=True)) != (self.width * self.height + 7) // 8:
+                raise ValueError("Размер маски белого эталона не совпадает с областью")
+        elif self.threshold:
+            raise ValueError("Для порога яркости передайте маску выбранных пикселей")
+        return self
 
 
 class Binning(BaseModel):
@@ -59,6 +84,7 @@ class BuildParams(BaseModel):
         None,
         description="White reference = these cube lines [start, end) of the scan (after motion trim)",
     )
+    white_roi: WhiteRoi | None = None
     white_reference_path: str | None = Field(
         None,
         description="White reference = mean of a separate PTFE recording made with the scan's settings",
@@ -78,7 +104,7 @@ class BuildParams(BaseModel):
         ),
     )
     white_reflectance: float = Field(
-        0.99, gt=0, le=1.2, description="Reflectance of the white panel (PTFE ≈ 0.99)"
+        0.99, gt=0, le=1.2, description="Reference panel factor assumed constant over wavelengths"
     )
     trim_to_motion: bool = Field(
         True,
@@ -99,9 +125,11 @@ class BuildParams(BaseModel):
     )
 
     @model_validator(mode="after")
-    def _exclusive_dark_current(self):
+    def _exclusive_references(self):
         if self.dark_current_path is not None and self.dark_current_profile is not None:
             raise ValueError("Выберите либо запись тёмного тока, либо сохранённый профиль")
+        if self.white_roi is not None and (self.white_lines is not None or self.white_reference_path or self.white_from_scene):
+            raise ValueError("Область белого эталона нельзя совмещать с другим источником белого")
         return self
 
 
@@ -207,6 +235,8 @@ class HsiInfo(BaseModel):
         None, description="Set for reflectance cubes: value / factor = reflectance"
     )
     white_reference_lines: int | None = None
+    white_roi: WhiteRoi | None = None
+    white_reflectance: float | None = None
     motion_frames: list[int] | None = None
     illumination_range: list[float] | None = None
     stray_light_floor: float | None = Field(None, description="Median subtracted stray light, raw units")
@@ -241,6 +271,7 @@ class ReviewSection(BaseModel):
 class HsiReview(BaseModel):
     hsi: HsiInfo
     sections: list[ReviewSection]
+    white_roi: WhiteRoi | None = None
     ptfe_lines: list[list[int]] | None = Field(
         None, description="White-reference lines as [start, end) runs, cube line numbers"
     )

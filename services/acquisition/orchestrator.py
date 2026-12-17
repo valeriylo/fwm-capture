@@ -130,9 +130,26 @@ class ScanOrchestrator:
             await on_state(ScanState.ARMING_CAMERA, recording)
             recording = await self._wait_for_first_frame(recording.recording_id, on_state)
 
+            # Check the rate actually accepted by the camera before dispatching
+            # motion. A slower camera would stretch samples and could hit the
+            # recording timeout. Do not infer a rate from startup frame timing.
+            if recording.applied_fps and recording.requested_fps and abs(
+                recording.applied_fps / recording.requested_fps - 1
+            ) > 0.02:
+                qc_flags.append("CAMERA_RATE_MISMATCH")
+                raise RuntimeError(
+                    f"Камера установила {recording.applied_fps:g} вместо {recording.requested_fps:g} кадр/с. "
+                    "Проход не начат. Повторите автонастройку."
+                )
+
             await on_state(ScanState.PRE_ROLL, recording)
             if plan.pre_roll_s:
                 await asyncio.sleep(plan.pre_roll_s)
+
+            recording = await self._capture.get_recording_status(recording.recording_id)
+            if recording.status != "recording":
+                qc_flags.append("CAMERA_ENDED_BEFORE_STAGE")
+                raise RuntimeError(recording.error or "Камера остановилась до начала движения")
 
             await on_state(ScanState.ACQUIRING, recording)
             motion_task = asyncio.create_task(
@@ -150,7 +167,9 @@ class ScanOrchestrator:
                     await on_state(ScanState.ACQUIRING, recording)
                     if recording.status == "failed":
                         raise RuntimeError(recording.error or "Съёмка камеры завершилась ошибкой")
-                    if recording.status == "completed":
+                    # Camera capture has already stopped while the writer
+                    # drains and unpacks the AVI. Stop the motor immediately.
+                    if recording.status in {"processing", "completed"} and not motion_task.done():
                         qc_flags.extend(["CAMERA_ENDED_BEFORE_STAGE", "SYNC_UNCERTAIN"])
                         raise RuntimeError("Камера остановилась до достижения точки B")
                     await asyncio.sleep(self._poll_interval_s)

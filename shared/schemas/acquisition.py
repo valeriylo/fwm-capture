@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from shared.schemas.hsi import Binning, Roi
+from shared.schemas.hsi import Binning, Roi, WhiteRoi
 from shared.schemas.recording import RecordingConfig, RecordingStatus
 
 
@@ -45,6 +45,11 @@ RecoveryAction = Literal["retry", "manual", "cancel"]
 
 
 class ScanPlanRequest(BaseModel):
+    # Explicit intent from the screen prevents a reconnect/disconnect race
+    # from turning a manual recording into motion, or vice versa.
+    stage_mode: StageMode | None = None
+    # In this mode stage_speed is a cross-check, never a manual override.
+    sync_from_setup: bool = False
     camera_settings: RecordingConfig
     capture_type: CaptureType = CaptureType.EXPERIMENTAL
     stage_start: float | None = None
@@ -164,18 +169,22 @@ class SessionDarkRequest(BaseModel):
 class SessionBuildRequest(BaseModel):
     """Stage 2 of the two-stage build for a session scan.
 
-    The session dark is subtracted automatically. ``white_lines`` are cube
-    lines [start, end) after the motion trim, as the quicklook numbers them;
-    None lets the build find the PTFE strip itself.
+    The session dark is subtracted automatically. Use ``white_roi`` in
+    quicklook coordinates, or legacy ``white_lines`` [start, end).
+    Omitting both retains automatic detection for legacy clients.
     """
 
-    reflectance: bool = Field(True, description="False: raw minus dark only, no PTFE needed")
+    reflectance: bool = Field(True, description="False: raw minus dark only, no white reference needed")
     white_lines: tuple[int, int] | None = None
+    white_roi: WhiteRoi | None = None
+    white_reflectance: float = Field(0.99, gt=0, le=1.2)
     output_format: Literal["envi", "tiff"] = "envi"
     output_name: str | None = Field(None, description="Default: the scan's recording name")
 
     @model_validator(mode="after")
     def ordered_lines(self) -> "SessionBuildRequest":
+        if self.white_roi is not None and (self.white_lines is not None or not self.reflectance):
+            raise ValueError("Выберите область белого эталона только для КСЯ и без диапазона строк")
         if self.white_lines is not None and not 0 <= self.white_lines[0] < self.white_lines[1]:
             raise ValueError("white_lines: нужен диапазон [начало, конец) с началом < конца")
         return self
@@ -267,6 +276,7 @@ class ScanStatus(BaseModel):
     scan_id: str
     session_id: str
     plan: ScanPlan
+    scene_preview_id: str | None = None
     state: ScanState = ScanState.PENDING
     created_at: str = Field(default_factory=utc_now_iso)
     updated_at: str = Field(default_factory=utc_now_iso)
@@ -286,6 +296,7 @@ class ScanProgress(BaseModel):
     elapsed_s: float
     remaining_s: float | None = None
     fraction: float | None = Field(None, ge=0, le=1)
+    from_position: bool = False
 
 
 class StageDecisionRequest(BaseModel):
@@ -304,6 +315,7 @@ class SamplingMode(str, Enum):
 
 
 ProbeMode = Literal["auto", "sweep", "static"]
+ScanPreset = Literal["base", "detail", "balanced", "fast"]
 
 
 class AutoSetupRequest(BaseModel):
@@ -315,6 +327,7 @@ class AutoSetupRequest(BaseModel):
 
     camera_settings: RecordingConfig
     capture_type: CaptureType = CaptureType.EXPERIMENTAL
+    preset: ScanPreset | None = None
     sampling_mode: SamplingMode = SamplingMode.LINES
     duration_s: float | None = Field(None, gt=0, le=3600)
     lines: int | None = Field(None, gt=0, le=200_000)
@@ -325,7 +338,7 @@ class AutoSetupRequest(BaseModel):
         le=0.95,
         description="Desired p99.9 signal as a fraction of the range above black",
     )
-    max_gain_db: float = Field(12.0, ge=0, le=48)
+    max_gain_db: float = Field(20.0, ge=0, le=48)
     max_fps: float | None = Field(None, gt=0)
     min_fps: float = Field(5.0, gt=0)
     min_lines: int = Field(100, ge=1)
@@ -388,6 +401,11 @@ class LightMeasurement(BaseModel):
 
 
 class AutoSetupPlan(BaseModel):
+    setup_id: str | None = None
+    preset: ScanPreset | None = None
+    target_level: float = 0.75
+    max_gain_db: float = 20.0
+    stage_device_id: str | None = None
     exposure_us: float
     gain_db: float
     fps: float
@@ -411,6 +429,7 @@ class AutoSetupPlan(BaseModel):
         None, description="Frame rows [start, end) the light was measured on"
     )
     metering_range_nm: list[float] | None = None
+    scene_preview_id: str | None = Field(None, description="RGB thumbnail of the selected probe sweep")
     scan_request: ScanPlanRequest
 
 
@@ -428,6 +447,7 @@ class AutoSetupStatus(BaseModel):
     setup_id: str
     session_id: str
     request: AutoSetupRequest
+    alternatives: dict[ScanPreset, AutoSetupPlan] = Field(default_factory=dict)
     state: AutoSetupState = AutoSetupState.PENDING
     message: str | None = None
     created_at: str = Field(default_factory=utc_now_iso)

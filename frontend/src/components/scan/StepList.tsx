@@ -97,9 +97,9 @@ function StepItems({ steps, ids, selected, onSelect }: { steps: StepInfo[]; ids:
               }}
             >
               <StepIcon state={step.state} />
-              <Box component="span" sx={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{step.title}</Box>
+              <Box component="span" sx={{ flex: 1, minWidth: 0, lineHeight: 1.35 }}>{step.title}</Box>
               {step.detail && (
-                <Typography component="span" sx={{ fontFamily: MONO_FONT, fontSize: 11, flex: 'none', color: step.state === 'warn' ? 'warning.main' : 'text.secondary', whiteSpace: 'nowrap' }}>
+                <Typography component="span" sx={{ fontFamily: MONO_FONT, fontSize: 11, maxWidth: 86, textAlign: 'right', color: step.state === 'warn' ? 'warning.main' : 'text.secondary', lineHeight: 1.35, py: 0.25 }}>
                   {step.detail}
                 </Typography>
               )}

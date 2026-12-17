@@ -16,13 +16,13 @@ export function ExportPage() {
         <Box sx={{ flex: 1 }} />
         <Button size="small" color="inherit" component={RouterLink} to={hsiId ? `/viewer?hsi=${encodeURIComponent(hsiId)}` : '/viewer'}
           sx={{ color: 'text.secondary' }}>
-          ← Просмотр
+          ← В архив
         </Button>
       </ShellSlot>
       <Box sx={{ p: { xs: 2, md: 3 }, maxWidth: 1180 }}>
         <Typography variant="h5" sx={{ mb: 0.5 }}>Выгрузка</Typography>
-        <Typography color="text.secondary" sx={{ mb: 3 }}>Выберите, что войдёт в архив.</Typography>
-        {hsiId ? <ExportPanel hsiId={hsiId} /> : <Alert severity="info">Выберите куб в разделе «Просмотр».</Alert>}
+        <Typography color="text.secondary" sx={{ mb: 3 }}>Выберите состав ZIP. В файлах сохраняется исходная ориентация куба.</Typography>
+        {hsiId ? <ExportPanel hsiId={hsiId} /> : <Alert severity="info">Выберите куб в разделе «Архив съёмок».</Alert>}
       </Box>
     </>
   )

@@ -749,6 +749,7 @@ def _run_scan_capture(
         applied_roi = with_camera_lock(configure)
         actual_fps = with_camera_lock(lambda: _read_acquisition_frame_rate(prop_map, ic4))
         diagnostics.update(actual_fps=actual_fps, actual_format=None)
+        notify()  # The scan checks the accepted rate before starting the slider.
         if actual_fps is None:
             warn("Не удалось вычитать AcquisitionFrameRate; частота измеряется по доставке кадров.")
         fps = actual_fps if actual_fps is not None else active_mode.fps
@@ -822,12 +823,12 @@ def _run_scan_capture(
         if not stop_confirmed:
             warn("Не удалось остановить IC4; отключите и повторно подключите камеру перед записью.")
         diagnostics.end_capture()
+        notify()
         if writer_started and on_stage is not None:
             try:
                 on_stage("processing")
             except BaseException as exc:
                 fail(exc)
-        notify()
         drain_started = time.monotonic()
         producer_done.set()
         if writer_started:
@@ -964,7 +965,7 @@ def _run_light_probe(
 
     with_camera_lock(configure)
     timeout_ms = _snap_timeout_ms(stats.applied_fps or float(settings.fps), stats.exposure_us)
-    accumulator = LightAccumulator(settings.frame_orientation, settings.metering_rows)
+    accumulator = LightAccumulator(settings.frame_orientation, settings.metering_rows, settings.on_sample)
     clock = ProbeClock(settings)
 
     try:
@@ -992,7 +993,8 @@ def _run_light_probe(
                             image.image_type.width,
                             image.image_type.height,
                             image.pitch,
-                        )
+                        ),
+                        now,
                     )
             finally:
                 image.release()

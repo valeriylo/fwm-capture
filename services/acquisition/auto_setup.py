@@ -7,9 +7,8 @@ Two parts:
   at 0 dB) and therefore the exposure*gain product needed for the target
   level.  The frame rate is chosen as high as the light allows (exposure must
   fit in the frame period), inside the window imposed by the requested
-  duration / line count / step, the stage speed limits and the camera.  Gain
-  is only added when the frame-rate window forces a shorter exposure than the
-  light needs.
+  duration / line count / step, the stage speed limits and the camera.
+  Balanced and fast can spend part of the gain budget to shorten exposure.
 
 * :class:`AutoSetupRunner` gathers the measurement: it sweeps the stage
   between A and B (or measures statically without a stage) with the camera
@@ -44,11 +43,22 @@ from tis_camera.light_probe import FULL_SCALE, LightProbeSettings, LightStats
 from tis_camera.roi import SensorRoi
 from tis_camera.spectral_calibration import CaptureGeometry, load_spectral_calibration
 
+from .scene_preview import SweepPreview, rgb_rows
+
 # Fraction of the frame period the exposure may occupy.
 EXPOSURE_DUTY = 0.95
 # Sustained writer throughput is the practical frame-rate limit, not the sensor.
 DEFAULT_FPS_CAP = {"mono8": 400.0, "mono16": 250.0}
 DEFAULT_DURATION_S = 10.0
+# (fraction of frame period, fraction of available gain in dB, preferred gain ceiling).
+# The latter two are soft preferences: the lower fps bound may require more.
+# No target pass time. Preserve the old exposure-first policy in base mode.
+PRESETS = {
+    "base": (EXPOSURE_DUTY, 0.0, 0.0),
+    "detail": (0.60, 0.0, 0.0),
+    "balanced": (0.90, 0.50, 15.0),
+    "fast": (EXPOSURE_DUTY, 0.60, 20.0),
+}
 SENSOR_SIZE = (2048, 1536)
 
 INITIAL_PROBE_EXPOSURE_US = 1_000.0
@@ -75,6 +85,7 @@ class MeteringWindow:
     rows: tuple[int, int] | None = None
     range_nm: tuple[float, float] | None = None
     warnings: tuple[str, ...] = field(default_factory=tuple)
+    rgb_rows: tuple[int, int, int] | None = None
 
 
 def spectral_metering_window(
@@ -119,6 +130,7 @@ def spectral_metering_window(
         rows=(layout.row_start, layout.row_end),
         range_nm=layout.coverage_nm,
         warnings=warnings,
+        rgb_rows=rgb_rows(layout),
     )
 
 
@@ -176,7 +188,9 @@ def plan_auto_parameters(
 
     exposure_min = light.exposure_min_us or 20.0
     gain_min = light.gain_min_db or 0.0
-    gain_max = min(request.max_gain_db, light.gain_max_db or 48.0)
+    gain_max = min(request.max_gain_db, light.gain_max_db if light.gain_max_db is not None else 48.0)
+    if gain_max < gain_min:
+        raise AutoSetupError("Заданный предел усиления ниже минимума камеры")
 
     # --- frame-rate window from the requested sampling ----------------------
     # An explicit max_fps overrides the writer-throughput default; the camera
@@ -185,7 +199,23 @@ def plan_auto_parameters(
     if light.fps_max:
         fps_cap = min(fps_cap, light.fps_max)
 
+    duty, gain_share, preferred_ceiling = PRESETS[request.preset or "base"]
+    fps_cap = min(fps_cap, duty * 1e6 / exposure_min)
     mode = request.sampling_mode
+    # Only the legacy policy or an explicit API limit can impose a time
+    # constraint. New presets choose a rate independently of travel length.
+    duration_limit = (
+        request.max_duration_s
+        if request.preset in (None, "base") or "max_duration_s" in request.model_fields_set
+        else math.inf
+    )
+    if request.preset and distance_units:
+        # Keep spatial sampling independent of the exposure policy.
+        if profile and profile.units_per_line:
+            mode = SamplingMode.STEP
+        else:
+            mode = SamplingMode.LINES
+            warnings.append("Масштаб не калиброван. Число строк взято по ширине кадра, пропорции сцены приблизительны.")
     distance = abs(distance_units) if distance_units else None
     duration: float | None = None
     lines: int | None = None
@@ -193,7 +223,10 @@ def plan_auto_parameters(
     limiting = "light"
 
     if distance:
-        v_min, v_max = request.min_speed, request.max_speed
+        v_min = request.min_speed * velocity_ratio
+        v_max = min(request.max_speed, 74_800) * velocity_ratio
+        if v_min > v_max:
+            raise AutoSetupError("Проверьте пределы скорости слайдера")
         if mode == SamplingMode.DURATION:
             duration = request.duration_s or DEFAULT_DURATION_S
             speed = distance / duration
@@ -206,11 +239,11 @@ def plan_auto_parameters(
             f_lo = max(request.min_fps, request.min_lines / duration)
             f_hi = min(fps_cap, request.max_lines / duration)
         elif mode == SamplingMode.LINES:
-            lines = request.lines or (light.frame_width or 1024)
-            f_lo = max(request.min_fps, v_min * lines / distance, lines / request.max_duration_s)
+            lines = (None if request.preset else request.lines) or (light.frame_width or 1024)
+            f_lo = max(request.min_fps, v_min * lines / distance, lines / duration_limit)
             f_hi = min(fps_cap, v_max * lines / distance)
         else:
-            units_per_line = request.units_per_line
+            units_per_line = None if request.preset else request.units_per_line
             if not units_per_line and profile and profile.units_per_line:
                 # Calibrated for horizontal binning 1: a binned pixel is wider.
                 units_per_line = profile.units_per_line * max(1, camera.binning.horizontal)
@@ -221,7 +254,7 @@ def plan_auto_parameters(
             f_lo = max(
                 request.min_fps,
                 v_min / units_per_line,
-                distance / (units_per_line * request.max_duration_s),
+                distance / (units_per_line * duration_limit),
             )
             f_hi = min(fps_cap, v_max / units_per_line)
     else:
@@ -235,21 +268,31 @@ def plan_auto_parameters(
         )
         f_lo = f_hi
 
-    f_light = EXPOSURE_DUTY * 1e6 / needed_us
-    fps = min(max(f_light, f_lo), f_hi)
+    f_light = duty * 1e6 * _gain_linear(gain_min) / needed_us
+    # Interpolate in dB between exposure-only fps and the fastest useful
+    # camera/stage rate. On bright scenes no gain is spent beyond that rate.
+    useful_db = max(0.0, 20 * math.log10(f_hi / f_light))
+    boost_db = min(gain_share * useful_db, preferred_ceiling, gain_max - gain_min)
+    fps = min(max(f_light * _gain_linear(boost_db), f_lo), f_hi)
+    if boost_db > 0:
+        limiting = "gain_preference"
     if fps == f_hi and f_light > f_hi:
         limiting = "fps_cap" if f_hi >= fps_cap - 1e-9 else "sampling"
     elif fps == f_lo and f_light < f_lo:
         limiting = "sampling_needs_gain"
-    fps = round(fps, 2)
+    fps = min(round(fps, 2), math.floor(f_hi * 100) / 100)
+    if request.preset and fps < f_lo <= f_hi:
+        fps = min(math.ceil(f_lo * 100) / 100, math.floor(f_hi * 100) / 100)
+    if fps <= 0:
+        raise AutoSetupError("Для выбранного шага и скорости нет доступной частоты кадров")
 
     # --- exposure and gain ----------------------------------------------------
-    exposure_max = EXPOSURE_DUTY * 1e6 / fps
-    exposure = min(max(needed_us, exposure_min), exposure_max)
+    exposure_max = math.floor(duty * 1e6 / fps)
+    exposure = min(max(needed_us / _gain_linear(gain_min), exposure_min), exposure_max)
     gain = gain_min
     if needed_us > exposure:
         gain = 20 * math.log10(needed_us / exposure)
-        if gain > gain_max:
+        if gain > gain_max + 0.05:
             gain = gain_max
             warnings.append(
                 "Недостаточно света: усиление упёрлось в предел "
@@ -259,7 +302,7 @@ def plan_auto_parameters(
     if needed_us < exposure_min:
         warnings.append("Освещение слишком яркое даже для минимальной экспозиции")
     exposure = round(exposure)
-    gain = round(gain, 1)
+    gain = min(gain_max, max(gain_min, round(gain, 1)))
     predicted_level = min(rate * exposure * _gain_linear(gain) / headroom, 1.5)
     if predicted_level < 0.5 * request.target_level and not any(
         "Недостаточно света" in item for item in warnings
@@ -282,7 +325,9 @@ def plan_auto_parameters(
         speed = distance / duration
         stage_speed = float(max(1, round(speed / velocity_ratio)))
         units_per_line = distance / lines if lines else None
-        if duration > request.max_duration_s:
+        if not request.min_speed <= stage_speed <= min(request.max_speed, 74_800):
+            raise AutoSetupError("Слайдер не поддерживает скорость для такого шага и частоты кадров")
+        if duration > duration_limit + 0.01:
             warnings.append(f"Проход займёт {duration:.0f} с — дольше лимита")
     elif duration is not None:
         lines = int(round(fps * duration))
@@ -299,6 +344,7 @@ def plan_auto_parameters(
     )
     scan_request = ScanPlanRequest(
         camera_settings=camera_settings,
+        stage_mode="automated" if distance else "manual",
         capture_type=request.capture_type,
         stage_start=stage_start,
         stage_end=stage_end,
@@ -309,6 +355,10 @@ def plan_auto_parameters(
         post_roll_s=request.post_roll_s,
     )
     return AutoSetupPlan(
+        preset=request.preset,
+        target_level=request.target_level,
+        max_gain_db=gain_max,
+        stage_device_id=profile.device_id if profile and distance else None,
         exposure_us=float(exposure),
         gain_db=float(gain),
         fps=fps,
@@ -392,6 +442,8 @@ class AutoSetupOutcome:
     measurements: list[LightMeasurement]
     plan: AutoSetupPlan
     motions: list[StageMotionTelemetry]
+    scene_jpeg: bytes | None = None
+    alternatives: dict[str, AutoSetupPlan] = field(default_factory=dict)
 
 
 class AutoSetupRunner:
@@ -433,7 +485,7 @@ class AutoSetupRunner:
 
         camera = request.camera_settings
         metering = MeteringWindow()
-        if request.meter_spectrum_only:
+        if request.meter_spectrum_only or probe == "sweep":
             from services.calibration.device_import import resolve_profile_id
 
             profile_dir = None
@@ -453,6 +505,8 @@ class AutoSetupRunner:
             metering = spectral_metering_window(
                 profile_dir, camera.roi, camera.binning, camera.frame_orientation
             )
+            if not request.meter_spectrum_only:
+                metering = MeteringWindow(rgb_rows=metering.rgb_rows)
         base = dict(
             roi=_sensor_roi(camera.roi),
             binning=_sensor_binning(camera.binning),
@@ -462,6 +516,7 @@ class AutoSetupRunner:
         distance = abs(stage_end - stage_start) if stage_start is not None and stage_end is not None else None
         measurements: list[LightMeasurement] = []
         motions: list[StageMotionTelemetry] = []
+        previews: dict[int, SweepPreview] = {}
         position: float | None = None
 
         if probe == "sweep":
@@ -483,11 +538,14 @@ class AutoSetupRunner:
                     max(distance / request.probe_pass_s, request.min_speed),
                     self._travel_speed,
                 )
+                if metering.rgb_rows is not None:
+                    previews[index] = SweepPreview(metering.rgb_rows)
                 settings = LightProbeSettings(
                     exposure_us=exposure,
                     gain_db=gain,
                     fps=fps,
                     max_duration_s=distance / speed * 2 + 15,
+                    on_sample=previews[index].add if index in previews else None,
                     **base,
                 )
                 stats, motion = await self._sweep(settings, camera.mode, target, speed)
@@ -518,6 +576,13 @@ class AutoSetupRunner:
                 break
             exposure = next_exposure
 
+        # Only after a successful sweep. Never initiate a return on stop,
+        # cancellation, a failed measurement or loss of the stage.
+        if probe == "sweep" and position != stage_start:
+            assert stage_start is not None
+            await on_progress(AutoSetupState.MOVING_TO_START, "Возврат в точку A", measurements)
+            await self._stage.move_to(stage_start, self._travel_speed)
+
         await on_progress(AutoSetupState.PLANNING, "Расчёт параметров", measurements)
         usable = [m for m in measurements if m.verdict != "saturated"]
         chosen = max(usable, key=lambda m: m.p999 - m.black_level) if usable else measurements[-1]
@@ -530,7 +595,37 @@ class AutoSetupRunner:
             profile=profile,
             metering=metering,
         )
-        return AutoSetupOutcome(measurements=measurements, plan=plan, motions=motions)
+        jpeg = None
+        preview = previews.get(chosen.pass_index)
+        if preview and chosen.frame_width and distance:
+            # Respect physical scale when calibrated, otherwise show the planned cube proportions.
+            along = plan.expected_lines or chosen.frame_width
+            if profile and profile.units_per_line and profile.units_per_line > 0:
+                along = distance / (profile.units_per_line * camera.binning.horizontal)
+            try:
+                jpeg = await asyncio.to_thread(
+                    preview.jpeg, chosen, motions[chosen.pass_index], aspect=along / chosen.frame_width,
+                )
+            except (ValueError, OSError, OverflowError):
+                pass  # An optional thumbnail must never prevent the scan.
+        alternatives = {}
+        if request.preset and distance:
+            for preset in PRESETS:
+                if preset == request.preset:
+                    alternatives[preset] = plan
+                    continue
+                try:
+                    alternatives[preset] = plan_auto_parameters(
+                        request.model_copy(update={"preset": preset}), chosen,
+                        distance_units=distance, stage_start=stage_start, stage_end=stage_end,
+                        profile=profile, metering=metering,
+                    )
+                except AutoSetupError:
+                    continue  # Other modes cannot invalidate the selected one.
+        return AutoSetupOutcome(
+            measurements=measurements, plan=plan, motions=motions,
+            scene_jpeg=jpeg, alternatives=alternatives,
+        )
 
     async def _sweep(
         self,

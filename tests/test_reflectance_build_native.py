@@ -5,15 +5,19 @@ motion trim -> PTFE lines of the scene -> reflectance -> band flip -> save.
 """
 from __future__ import annotations
 
+import base64
 import json
+from pathlib import Path
 
 import cv2
 import numpy as np
 import pytest
 
 from services.hsi.formats import load_cube
+from services.hsi.review import build_review
 from services.hsi.service import REFLECTANCE_SCALE, HSIBuilderAdapter
-from shared.schemas.hsi import BuildParams
+from shared.schemas.acquisition import SessionBuildRequest
+from shared.schemas.hsi import BuildParams, WhiteRoi
 
 ROWS, SAMPLES, LINES = 40, 64, 120
 BAND_ROWS = (5, 30)  # frame rows that carry 1000..400 nm (long wavelengths first)
@@ -152,3 +156,66 @@ def test_quicklook_without_dark_shows_raw_counts(recordings):
     )
     assert not quicklook.dark_subtracted
     assert quicklook.lines == LINES and quicklook.motion_frames is None
+
+
+@pytest.mark.parametrize("output_format", ["tiff", "envi"])
+def test_white_roi_keeps_only_covered_samples_and_mask_survives_review(recordings, output_format):
+    # 21 clear rows, then 30 rows with a dark object. Without the mask the
+    # object would dominate the reference median and calibrate to white.
+    mask = np.ones((51, 41), bool)
+    mask[21:, :25] = False
+    mask[-1] = False  # empty row must not dilute the reference spectrum
+    roi = WhiteRoi(x=15, y=27, width=41, height=51, threshold=120,
+                   mask=base64.b64encode(np.packbits(mask)).decode("ascii"))
+    params = BuildParams(
+        source_path=str(recordings / "scan_frames"),
+        dark_current_path=str(recordings / "dark_frames"),
+        white_roi=roi, output_format=output_format, white_reflectance=0.96,
+    )
+    info = HSIBuilderAdapter().build(params, recordings / "out" / "masked")
+    cube = load_cube(info.hsi_path)
+    assert (info.width, info.height, info.white_reference_lines) == (41, LINES - 4, 50)
+    assert info.illumination_range is None
+    assert info.white_roi == roi and info.white_reflectance == 0.96
+    white = cube.metadata["processing"]["white"]
+    assert white["roi"] == roi.model_dump() and white["original_samples"] == SAMPLES
+    assert white["runs"] is None and white["source"] == "roi"
+    assert np.median(cube.data[48:78, :25]) == pytest.approx(0.3 * 0.96 / 0.99 * REFLECTANCE_SCALE, rel=0.01)
+    assert np.median(cube.data[48:78, 25:]) == pytest.approx(0.96 * REFLECTANCE_SCALE, rel=0.01)
+    review = build_review("masked", Path(info.hsi_path), cube, info)
+    assert review.ptfe_lines is None and review.white_roi == roi
+    assert review.ptfe_spectrum == pytest.approx([0.96] * info.bands, abs=0.001)
+    assert any(fact.value == "41 из 64 точек по щели"
+               for section in review.sections for fact in section.facts)
+
+
+def test_white_roi_full_width_without_threshold_preserves_geometry(recordings):
+    roi = WhiteRoi(x=0, y=5, width=SAMPLES, height=20)
+    info = HSIBuilderAdapter().build(BuildParams(
+        source_path=str(recordings / "scan_frames"), dark_current_path=str(recordings / "dark_frames"), white_roi=roi,
+    ), recordings / "out" / "full")
+    assert info.width == SAMPLES and info.height == LINES - 4
+    cube = load_cube(info.hsi_path)
+    assert cube.metadata["processing"]["white"]["runs"] == [[5, 25]]
+    assert np.median(cube.data[48:78, 10:40]) == pytest.approx(0.3 * REFLECTANCE_SCALE, rel=0.01)
+
+
+def test_white_roi_rejects_missing_support_instead_of_extrapolating(recordings):
+    mask = np.ones((20, 4), bool)
+    mask[0, 1] = False
+    source = dict(source_path=str(recordings / "scan_frames"), dark_current_path=str(recordings / "dark_frames"))
+    roi = WhiteRoi(x=2, y=30, width=4, height=20, mask=base64.b64encode(np.packbits(mask)).decode())
+    with pytest.raises(ValueError, match="каждом столбце"):
+        HSIBuilderAdapter().build(BuildParams(**source, white_roi=roi), recordings / "out" / "bad")
+    for x, y in [(SAMPLES - 3, 0), (0, LINES - 21)]:
+        invalid = WhiteRoi(x=x, y=y, width=4, height=20)
+        with pytest.raises(ValueError, match="границы"):
+            HSIBuilderAdapter().build(BuildParams(**source, white_roi=invalid), recordings / "out" / "bad")
+    with pytest.raises(ValueError, match="Размер маски"):
+        WhiteRoi(x=0, y=0, width=4, height=20, mask="AA==")
+    with pytest.raises(ValueError, match="маску"):
+        WhiteRoi(x=0, y=0, width=4, height=20, threshold=10)
+    with pytest.raises(ValueError, match="область"):
+        SessionBuildRequest(white_roi=roi, white_lines=(0, 20))
+    with pytest.raises(ValueError, match="совмещать"):
+        BuildParams(**source, white_roi=roi, white_from_scene=True)

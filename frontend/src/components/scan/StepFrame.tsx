@@ -25,7 +25,7 @@ interface StepFrameProps {
  */
 export function StepFrame({ index, title, purpose, children, next, nextReady, onNext }: StepFrameProps) {
   return (
-    <Stack spacing={2.5} sx={{ minWidth: 0, maxWidth: 880 }}>
+    <Stack spacing={2.5} sx={{ minWidth: 0, maxWidth: index >= 8 ? 'none' : 940 }}>
       <Box>
         <Typography component="h2" variant="h6" tabIndex={-1} sx={{ outline: 'none' }}>
           <Box component="span" sx={{ color: 'text.secondary', mr: 1, fontVariantNumeric: 'tabular-nums' }}>{index}</Box>

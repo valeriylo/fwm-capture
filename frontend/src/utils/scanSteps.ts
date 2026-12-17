@@ -7,12 +7,24 @@
  * a step have their own conditions (no scan without A and B, etc.).
  */
 
+import type { ScanStatus } from '../types/api'
+
+/** A frame counter is not evidence that the carriage has arrived at B. */
+export function scanForDisplay(scan: ScanStatus | null): ScanStatus | null {
+  const p = scan?.progress
+  if (!scan || !p || scan.plan.stage_mode !== 'automated' || scan.state !== 'acquiring') return scan
+  // An older server can keep streaming a frame-based percentage after a UI update.
+  const legacy = p.from_position == null
+  const fraction = legacy || p.fraction == null ? null : Math.min(0.99, p.fraction)
+  const remaining_s = legacy || !p.remaining_s ? null : p.remaining_s
+  return { ...scan, progress: { ...p, fraction, remaining_s } }
+}
+
 export type StepId = 'hardware' | 'scene' | 'range' | 'focus' | 'autosetup' | 'dark' | 'scan' | 'build' | 'view'
 
 /**
  * done: checked now; past: not re-checked, but taken as given earlier in this
- * session (scene and focus once a plan or scan exists, A/B restored from last
- * time); active: running now; warn: done but no longer valid; todo: not yet.
+ * session (scene and focus once a plan or scan exists); active: running now; warn: done but no longer valid; todo: not yet.
  */
 export type StepState = 'done' | 'past' | 'active' | 'warn' | 'todo'
 
@@ -55,13 +67,13 @@ export interface WorkflowFacts {
 
 export const STEP_TITLES: Record<StepId, string> = {
   hardware: 'Оборудование',
-  scene: 'Сцена и PTFE',
+  scene: 'Сцена и эталон',
   range: 'Точки A и B',
   focus: 'Фокус и диафрагма',
   autosetup: 'Автонастройка',
   dark: 'Тёмный кадр',
   scan: 'Скан',
-  build: 'Сборка и отражение',
+  build: 'Сборка и КСЯ',
   view: 'Просмотр и выгрузка',
 }
 
@@ -79,9 +91,9 @@ export function deriveSteps(f: WorkflowFacts): StepInfo[] {
   // A manual check not confirmed in this session, but a later step was done:
   // shown as «past» (taken as given), not as checked now.
   const scene = step('scene', f.sceneConfirmed ? 'done' : later ? 'past' : 'todo')
-  const rangeDetail = f.rangeMm != null ? `${Math.round(f.rangeMm)} мм` : f.rangeUnits != null ? `${f.rangeUnits} ед.` : undefined
+  const rangeDetail = f.rangeMm != null ? `${(f.rangeMm / 10).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} см` : undefined
   const range = f.pointsReady
-    ? step('range', f.pointsRestored ? 'past' : 'done', f.pointsRestored ? 'проверить' : rangeDetail)
+    ? step('range', f.pointsRestored ? 'warn' : 'done', f.pointsRestored ? 'проверить' : rangeDetail)
     : step('range', 'todo')
   const focus = step('focus', f.focusConfirmed ? 'done' : later ? 'past' : 'todo')
 
@@ -89,7 +101,7 @@ export function deriveSteps(f: WorkflowFacts): StepInfo[] {
     ? step('autosetup', 'active', 'замер')
     : f.plan
       ? step('autosetup', f.settingsOverridden ? 'warn' : 'done',
-        f.settingsOverridden ? 'вручную' : `${(f.plan.exposure_us / 1000).toFixed(0)} мс · ${f.plan.fps} fps`)
+        f.settingsOverridden ? 'вручную' : `${f.plan.fps.toLocaleString('ru-RU')} кадр/с`)
       : step('autosetup', 'todo')
 
   let dark: StepInfo
