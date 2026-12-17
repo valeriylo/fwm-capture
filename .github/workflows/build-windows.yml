@@ -70,6 +70,36 @@ jobs:
             dist/windows/CSBS-Windows-x64.zip
             dist/windows/CSBS-*-Windows-x64-Setup.exe
             dist/windows/build-manifest.json
+      - name: Verify the installed application on the runner
+        if: ${{ !inputs.skip_self_test }}
+        shell: pwsh
+        run: |
+          $out = (Resolve-Path 'dist\windows').Path
+          $manifest = Get-Content "$out\build-manifest.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+          $target = Join-Path $env:RUNNER_TEMP 'CSBS package check'
+          $app = Join-Path $target 'CSBS'
+          # Server images may lack WebView2. In that case exercise the extracted ZIP.
+          $client = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $runtime = Get-ItemPropertyValue -LiteralPath "HKCU:\Software\$client","HKLM:\Software\WOW6432Node\$client" -Name pv -ErrorAction SilentlyContinue
+          if ($runtime | Where-Object { [int]($_.Split('.')[0]) -ge 86 }) {
+            Write-Host "Testing Inno Setup with WebView2 $runtime"
+            $setup = "$out\CSBS-$($manifest.version)-Windows-x64-Setup.exe"
+            $install = Start-Process $setup -Wait -PassThru -ArgumentList @(
+              '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', ('/DIR="' + $app + '"'), ('/LOG="' + $out + '\setup.log"'))
+            if ($install.ExitCode -ne 0) { throw "Installer failed with exit code $($install.ExitCode)" }
+            $report = "$out\installed-report.json"
+          } else {
+            Write-Warning 'WebView2 unavailable. Testing the portable ZIP only.'
+            Expand-Archive -LiteralPath "$out\CSBS-Windows-x64.zip" -DestinationPath $target
+            $report = "$out\portable-report.json"
+          }
+          $process = Start-Process "$app\CSBS.exe" -Wait -PassThru -ArgumentList @(
+            '--data-dir', ('"' + $target + '\test data"'), '--self-test', ('"' + $report + '"'))
+          $check = Get-Content -LiteralPath $report -Raw -Encoding UTF8 | ConvertFrom-Json
+          if ($process.ExitCode -ne 0 -or !$check.ok) { throw "Deployed self-test failed: $($check.error)" }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $check.api_version -ne $manifest.version) {
+            throw "API $($check.api_version) does not match package $($manifest.version)"
+          }
       - name: Upload self-test report
         if: always()
         uses: actions/upload-artifact@v4
@@ -78,4 +108,7 @@ jobs:
           if-no-files-found: warn
           path: |
             dist/windows/self-test-report.json
+            dist/windows/installed-report.json
+            dist/windows/portable-report.json
+            dist/windows/setup.log
             build/windows/self-test-*/report.json

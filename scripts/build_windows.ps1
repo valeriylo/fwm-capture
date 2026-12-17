@@ -108,8 +108,10 @@ try {
         $Process = Start-Process -FilePath (Join-Path $AppDir 'CSBS.exe') -ArgumentList @(
             '--data-dir', ('"' + $DataDir + '"'), '--self-test', ('"' + $TestReport + '"')) -Wait -PassThru
         if (-not (Test-Path -LiteralPath $TestReport)) { throw "Packaged self-test returned $($Process.ExitCode) without a report." }
-        $Report = Get-Content -LiteralPath $TestReport -Raw | ConvertFrom-Json
-        if ($Process.ExitCode -ne 0 -or -not $Report.ok) { throw "Packaged self-test failed. Report: $TestReport" }
+        $Report = Get-Content -LiteralPath $TestReport -Encoding UTF8 -Raw | ConvertFrom-Json
+        if ($Process.ExitCode -ne 0 -or -not $Report.ok) {
+            throw "Packaged self-test failed. Report: $TestReport`n$($Report.error)"
+        }
         $ReportPath = Join-Path $OutputDir 'self-test-report.json'
         Copy-Item -LiteralPath $TestReport -Destination $ReportPath -Force
         $SelfTest = [ordered]@{ status = 'passed'; report = $ReportPath }

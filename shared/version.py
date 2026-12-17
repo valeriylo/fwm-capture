@@ -4,4 +4,4 @@ Windows (packaging/windows.spec, scripts/build_windows.ps1) and CI read it from
 this file; a build may still override it explicitly.
 """
 
-APP_VERSION = "0.4.0"
+APP_VERSION = "0.4.1"

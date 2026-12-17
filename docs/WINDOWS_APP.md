@@ -1,12 +1,22 @@
 # CSBS для Windows x64
 
-## 0.4.0: скан со слайдером
+## Сканирование со слайдером в 0.4.1
 
-Версия **0.4.0** собирается из ветки `f/slider-workflow` на Windows-раннере
-GitHub Actions (PyInstaller, Inno Setup, встроенная самопроверка). Версия задана
-в одном месте, `shared/version.py`: её читают API, `packaging/windows.spec`,
-`scripts/build_windows.ps1` и CI. Сборку запускает тег `windows-v0.4.0`;
-тег, не совпадающий с `APP_VERSION`, останавливает сборку.
+Версия **0.4.1** собирается из ветки `f/slider-workflow` на Windows-раннере
+GitHub Actions (PyInstaller, Inno Setup, встроенная самопроверка). API,
+`packaging/windows.spec`, `scripts/build_windows.ps1` и CI читают версию из
+`shared/version.py`. Тег `windows-v0.4.1` запускает сборку, только если его
+номер совпадает с `APP_VERSION`.
+
+После обновления подтвердите или заново задайте точки A и B и повторите
+автонастройку. Один замер даёт четыре варианта экспозиции и скорости.
+Перед началом движения программа проверяет частоту камеры и передаёт слайдеру
+скорость выбранного плана. Во время прохода положение каретки видно на превью.
+
+В 0.4.0 самопроверка останавливалась при чтении профиля с кириллицей через
+системную кодировку Windows. В 0.4.1 профили читаются в UTF-8. Лазерная
+калибровка работает без SciPy, а самопроверка EXE восстанавливает положение
+линии 532 нм на синтетическом кадре.
 
 Изменения для Windows:
 
@@ -15,8 +25,8 @@ GitHub Actions (PyInstaller, Inno Setup, встроенная самопрове
   указаны в spec явно, а скрипт сборки проверяет их наличие.
 - Поток локального API входит в многопоточный COM-режим (MTA): WinRT-бэкенд bleak
   без цикла сообщений Windows работает только в нём.
-- Профиль слайдера (`data/calibration/stage/*.json`: шаг квадратного пикселя,
-  поправка скорости) копируется при первом запуске в
+- В комплект входит профиль слайдера `CE5FB902E1A4F7.json` с шагом квадратного
+  пикселя и поправкой скорости. При первом запуске он копируется в
   `%LOCALAPPDATA%\CSBS\calibration\stage`. Профиль, измеренный на этой машине,
   не заменяется.
 - На Windows окно открывается развёрнутым: на ноутбуке 15,6" 1920×1080 с масштабом
@@ -113,7 +123,7 @@ HSI-обработку, FFmpeg, IC4 SDK и компоненты pywebview.
 ```powershell
 .\scripts\build_windows.ps1 `
   -PythonExe "C:\Python310\python.exe" `
-  -Version 0.4.0 `
+  -Version 0.4.1 `
   -OutputDir "dist\windows" `
   -IsccPath "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" `
   -WebView2Installer "C:\Installers\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
@@ -132,12 +142,12 @@ WebView2 нужно предварительно установить на це�
 
 `-SkipInstaller` создаёт только папку приложения и ZIP. `-SkipSelfTest`
 явно пропускает встроенную проверку; такую сборку нельзя считать проверенной.
-Имена результатов при версии 0.4.0:
+Для версии 0.4.1 скрипт создаёт следующие файлы
 
 ```text
 dist/windows/CSBS/CSBS.exe
 dist/windows/CSBS-Windows-x64.zip
-dist/windows/CSBS-0.4.0-Windows-x64-Setup.exe
+dist/windows/CSBS-0.4.1-Windows-x64-Setup.exe
 dist/windows/self-test-report.json
 dist/windows/build-manifest.json
 ```
@@ -273,13 +283,17 @@ Workflow `.github/workflows/build-windows.yml` запускается тегом
 по умолчанию репозитория; в форке без него используйте тег:
 
 ```bash
-git tag windows-v0.4.0
-git push fork windows-v0.4.0
+git tag windows-v0.4.1
+git push fork windows-v0.4.1
 ```
 
 Workflow собирает checkout на Windows x64 и сохраняет результаты как artifacts
 `CSBS-Windows-x64` и `CSBS-Windows-self-test`. Он не публикует релиз и не
 подписывает установщик. Inno Setup ставится через Chocolatey, если его нет на раннере.
-Если выбрать `skip_self_test`, manifest отражает отсутствие проверки;
-такой artifact требует отдельного запуска проверки на Windows. В workflow
-не добавлен офлайн-установщик WebView2 или системный драйвер камеры.
+После упаковки CI повторяет самопроверку в отдельном каталоге. На машине с
+WebView2 он запускает установщик и проверяет установленную программу
+(`installed-report.json`). При отсутствии WebView2 он распаковывает ZIP
+и проверяет переносимую версию (`portable-report.json`). Для тега CI также
+сверяет версию локального API с манифестом сборки. При выборе `skip_self_test`
+обе проверки пропускаются. В комплекте нет офлайн-установщика WebView2
+и системного драйвера камеры.

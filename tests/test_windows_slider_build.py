@@ -43,7 +43,7 @@ def test_windows_bundle_carries_the_bluetooth_backend_and_stage_profiles():
     assert 'collect_submodules("bleak.backends.winrt")' in spec
     assert 'collect_submodules("winrt")' in spec
     assert '"winrt"):' in spec  # dynamic libraries (msvcp140.dll beside the .pyd files)
-    assert '"calibration" / "stage"), "data/calibration/stage"' in spec
+    assert '"stage" / "CE5FB902E1A4F7.json"), "data/calibration/stage"' in spec
     requirements = (ROOT / "requirements-windows.txt").read_text(encoding="utf-8")
     for package in ("bleak==", "winrt-runtime==", "winrt-Windows.Devices.Bluetooth==",
                     "winrt-Windows.Devices.Bluetooth.GenericAttributeProfile=="):

@@ -34,8 +34,8 @@ datas = [(str(root / "frontend" / "dist"), "frontend/dist"),
          (str(root / "data" / "calibration" / "default"), "data/calibration/default"),
          (str(root / "data" / "calibration" / "default_1x1"), "data/calibration/default_1x1"),
          (str(root / "data" / "calibration" / "default_2x2"), "data/calibration/default_2x2"),
-         # Slider stage profiles (square-pixel step, speed ratio), seeded on first run.
-         (str(root / "data" / "calibration" / "stage"), "data/calibration/stage"),
+         # Only the shipped stage profile, never additional per-machine measurements.
+         (str(root / "data" / "calibration" / "stage" / "CE5FB902E1A4F7.json"), "data/calibration/stage"),
          (str(root / "calib.json"), ".")]
 datas += [item for item in collect_data_files("webview", subdir="lib") if x64_resource(item[0])]
 # The IC4 wheel includes its SDK EULA. It does not include the separately installed GenTL driver.

@@ -39,6 +39,10 @@ def make_sources(root):
         directory = root / relative
         directory.mkdir(parents=True)
         (directory / "resource.txt").write_text(relative)
+    stage = root / "data/calibration/stage"
+    stage.mkdir()
+    (stage / "CE5FB902E1A4F7.json").write_text("{}", encoding="utf-8")
+    (stage / "local.json").write_text("{}", encoding="utf-8")
     (root / "desktop" / "__pycache__").mkdir()
     (root / "desktop" / "__pycache__" / "ignored.pyc").write_bytes(b"ignored")
     (root / "calib.json").write_text("{}")
@@ -149,6 +153,7 @@ def test_stage_has_isolated_paths_bootstrap_hashes_and_licenses(tmp_path):
     assert 'root = Path(__file__).resolve().parents[2]' in bootstrap
     assert manifest["native_execution_verified"] is False
     assert manifest["launcher_module"] == "desktop.portable_bootstrap"
+    assert [profile.name for profile in (stage / "app/data/calibration/stage").glob("*.json")] == ["CE5FB902E1A4F7.json"]
     assert not (stage / "app" / "desktop" / "__pycache__").exists()
     assert len(manifest["license_files"]) == 2
     stored = json.loads((stage / "build-manifest.json").read_text())
@@ -223,8 +228,11 @@ def test_pywebview_architecture_probe_finds_marker_directories(tmp_path):
     if not dependency.is_file():
         dependency = Path(__file__).resolve().parents[1] / ".venv/lib/python3.10/site-packages/webview/util.py"
     if not dependency.is_file():
-        pytest.skip("pywebview source unavailable for packaging contract check")
-    definition = next(item for item in ast.parse(dependency.read_text()).body
+        package = importlib.util.find_spec("webview")
+        if package is None or not package.origin:
+            pytest.skip("pywebview source unavailable for packaging contract check")
+        dependency = Path(package.origin).with_name("util.py")
+    definition = next(item for item in ast.parse(dependency.read_text(encoding="utf-8")).body
                       if isinstance(item, ast.FunctionDef) and item.name == "interop_dll_path")
     webview = tmp_path / "site-packages/webview"
     x64 = webview / "lib/runtimes/win-x64/native"

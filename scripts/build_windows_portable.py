@@ -476,7 +476,8 @@ def stage_application(root: Path, stage: Path, python_zip: Path, python_record: 
         raise ValueError(f"Staging path уже существует; выберите новый, данные не удалены: {stage}")
     source_paths = [root / name for name in ("desktop", "services", "shared", "tis_camera",
                                             "frontend/dist", "data/calibration/default",
-                                            "data/calibration/default_1x1", "data/calibration/default_2x2", "calib.json")]
+                                            "data/calibration/default_1x1", "data/calibration/default_2x2",
+                                            "data/calibration/stage/CE5FB902E1A4F7.json", "calib.json")]
     for source in source_paths:
         if not source.exists():
             raise ValueError(f"Отсутствует source/resource сборки: {source}")
