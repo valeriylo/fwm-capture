@@ -1,12 +1,17 @@
 name: Build Windows application
 
 on:
+  # A fork whose default branch has no workflows cannot dispatch this one:
+  # pushing a tag windows-vX.Y.Z builds that version from the tagged commit.
+  push:
+    tags:
+      - 'windows-v*'
   workflow_dispatch:
     inputs:
       version:
-        description: Application version
-        required: true
-        default: '0.3.6'
+        description: Application version (empty = shared/version.py)
+        required: false
+        default: ''
         type: string
       skip_self_test:
         description: Skip runtime self-test and mark the build unverified
@@ -35,14 +40,27 @@ jobs:
       - name: Build and verify Windows package
         shell: pwsh
         env:
-          CSBS_BUILD_VERSION: ${{ inputs.version }}
-          CSBS_SKIP_SELF_TEST: ${{ inputs.skip_self_test }}
+          CSBS_INPUT_VERSION: ${{ inputs.version }}
+          CSBS_SKIP_SELF_TEST: ${{ inputs.skip_self_test || 'false' }}
+          CSBS_REF_TYPE: ${{ github.ref_type }}
+          CSBS_REF_NAME: ${{ github.ref_name }}
         run: |
+          $source = (Select-String -LiteralPath 'shared\version.py' -Pattern 'APP_VERSION = "([^"]+)"').Matches[0].Groups[1].Value
+          $version = $env:CSBS_INPUT_VERSION
+          if ($env:CSBS_REF_TYPE -eq 'tag') {
+            $version = $env:CSBS_REF_NAME -replace '^windows-v', ''
+            # The installer, the EXE and the API must report the same version.
+            if ($version -ne $source) { throw "Tag $env:CSBS_REF_NAME does not match APP_VERSION $source in shared/version.py" }
+          }
+          if (-not $version) { $version = $source }
           $python = (Get-Command python).Source
           $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
-          if (-not (Test-Path $iscc)) { throw "Inno Setup 6 is not installed on the runner" }
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --no-progress -y
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path $iscc)) { throw "Inno Setup 6 could not be installed on the runner" }
+          }
           $skip = [System.Convert]::ToBoolean($env:CSBS_SKIP_SELF_TEST)
-          & .\scripts\build_windows.ps1 -PythonExe $python -Version $env:CSBS_BUILD_VERSION -OutputDir 'dist\windows' -IsccPath $iscc -SkipSelfTest:$skip
+          & .\scripts\build_windows.ps1 -PythonExe $python -Version $version -OutputDir 'dist\windows' -IsccPath $iscc -SkipSelfTest:$skip
       - name: Upload installer and portable archive
         uses: actions/upload-artifact@v4
         with:

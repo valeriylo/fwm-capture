@@ -78,6 +78,39 @@ def configure_bundled_libraries(resources: Path) -> None:
     os.environ["IMAGEIO_FFMPEG_EXE"] = str(encoder)
 
 
+# CoInitializeEx results (winerror.h).
+_S_OK, _S_FALSE, _RPC_E_CHANGED_MODE = 0, 1, -2147417850
+
+
+def enter_mta() -> str:
+    """Make the calling thread a COM multithreaded apartment (Windows only).
+
+    bleak's WinRT backend needs an MTA thread: on an STA thread with no
+    Windows message loop it fails with «Thread is configured for Windows GUI
+    but callbacks are not working». The API thread runs the slider driver, so
+    it claims MTA before any library (IC4, pythonnet) can make it STA.
+    Returns "mta", "sta" (already STA: the slider will not work) or "n/a".
+    """
+    if sys.platform != "win32":
+        return "n/a"
+    import ctypes
+
+    result = ctypes.windll.ole32.CoInitializeEx(None, 0)  # COINIT_MULTITHREADED
+    if result in (_S_OK, _S_FALSE):
+        return "mta"
+    if result == _RPC_E_CHANGED_MODE:
+        logging.error("Поток API уже в однопоточном COM-режиме: Bluetooth-слайдер не будет работать")
+        return "sta"
+    raise OSError(f"CoInitializeEx failed: {result:#x}")
+
+
+def leave_com(apartment: str) -> None:
+    if apartment == "mta":
+        import ctypes
+
+        ctypes.windll.ole32.CoUninitialize()
+
+
 class InstanceLock:
     def __init__(self, data_dir: Path):
         self._file = (data_dir / ".desktop.lock").open("a+b")
@@ -172,8 +205,10 @@ class LocalServer:
         ))
         self.thread = threading.Thread(target=self._run, name="csbs-api")
         self.stopped = False
+        self.com_apartment = "n/a"
 
     def _run(self) -> None:
+        self.com_apartment = enter_mta()
         asyncio.set_event_loop(self.loop)
         try:
             self.loop.run_until_complete(self.server.serve(sockets=[self.socket]))
@@ -183,6 +218,7 @@ class LocalServer:
             logging.exception("Local API failed")
         finally:
             self.loop.close()
+            leave_com(self.com_apartment)
 
     def start(self) -> None:
         self.thread.start()

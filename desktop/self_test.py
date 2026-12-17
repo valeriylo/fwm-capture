@@ -449,6 +449,31 @@ def check_avi_zyfon_pipeline(root: Path) -> dict:
     return checks
 
 
+def check_bluetooth_runtime() -> dict:
+    """Import the Bluetooth LE stack the slider uses; never scans or connects."""
+    import importlib.metadata as metadata
+
+    import bleak
+
+    result = {"bleak": metadata.version("bleak"), "scan": "not_run"}
+    if sys.platform == "win32":
+        # bleak chooses this backend only at run time: import it here so a
+        # missing module in the bundle fails the self-test, not the operator.
+        import bleak.backends.winrt.client  # noqa: F401
+        import bleak.backends.winrt.scanner  # noqa: F401
+        import winrt.windows.devices.bluetooth  # noqa: F401
+        import winrt.windows.devices.bluetooth.genericattributeprofile  # noqa: F401
+        import winrt.windows.devices.radios  # noqa: F401
+
+        result["backend"] = "winrt"
+        result["winrt_runtime"] = metadata.version("winrt-runtime")
+    elif sys.platform == "darwin":
+        import bleak.backends.corebluetooth.scanner  # noqa: F401
+
+        result["backend"] = "corebluetooth"
+    return result
+
+
 def run_self_test(report_path: Path) -> int:
     report = {"ok": False, "executable": sys.executable, "platform": sys.platform, "checks": {}}
     server = None
@@ -463,6 +488,7 @@ def run_self_test(report_path: Path) -> int:
         from desktop.runtime import LocalServer, resource_root
 
         report["checks"].update(check_camera_runtime())
+        report["checks"]["bluetooth"] = check_bluetooth_runtime()
         ffmpeg = _resolve_ffmpeg()
         if not ffmpeg:
             raise RuntimeError("Bundled FFmpeg not found")
@@ -559,6 +585,18 @@ def run_self_test(report_path: Path) -> int:
             assert {item["id"] for item in builtins} == {"Spectralon", "red_laser"}
             assert all(len(item["wavelengths_nm"]) == len(item["intensity"]) == 204 for item in builtins)
         report["checks"]["calibration_references_api"] = True
+        # Scan workflow services: slider (not connected), sessions, stage profile.
+        with urlopen(server.url + "/api/v1/slider/status") as response:
+            slider = json.load(response)
+            assert slider["connected"] is False
+        with urlopen(server.url + "/api/v1/acquisition/sessions/latest") as response:
+            json.load(response)
+        stage_profiles = sorted(path.name for path in (DATA_DIR / "calibration" / "stage").glob("*.json"))
+        assert stage_profiles, "Bundled slider stage profile was not seeded"
+        report["checks"]["scan_workflow_api"] = {"slider_connected": False, "stage_profiles": stage_profiles,
+                                                 "api_thread_com": server.com_apartment}
+        if sys.platform == "win32":
+            assert server.com_apartment == "mta", f"API thread COM apartment is {server.com_apartment}, Bluetooth needs MTA"
         report["checks"]["api_and_frontend"] = True
         report["libraries"] = loaded_libraries()
         if getattr(sys, "frozen", False) and sys.platform == "darwin":

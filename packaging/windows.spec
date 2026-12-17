@@ -6,7 +6,7 @@ import struct
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, copy_metadata
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules, copy_metadata
 from PyInstaller.utils.win32.versioninfo import (
     FixedFileInfo, StringFileInfo, StringStruct, StringTable, VarFileInfo, VarStruct, VSVersionInfo,
 )
@@ -17,7 +17,9 @@ if sys.version_info[:2] != (3, 10):
     raise RuntimeError("CSBS Windows packaging requires CPython 3.10")
 
 root = Path(SPECPATH).parent
-version = os.environ.get("CSBS_WINDOWS_VERSION", "0.3.21")
+# shared/version.py is the one place for the version; a build may override it.
+default_version = re.search(r'APP_VERSION = "([^"]+)"', (root / "shared" / "version.py").read_text(encoding="utf-8")).group(1)
+version = os.environ.get("CSBS_WINDOWS_VERSION") or default_version
 if not re.fullmatch(r"\d+\.\d+\.\d+", version):
     raise RuntimeError("CSBS_WINDOWS_VERSION must contain three numeric version components")
 version_tuple = tuple(map(int, version.split("."))) + (0,)
@@ -32,13 +34,19 @@ datas = [(str(root / "frontend" / "dist"), "frontend/dist"),
          (str(root / "data" / "calibration" / "default"), "data/calibration/default"),
          (str(root / "data" / "calibration" / "default_1x1"), "data/calibration/default_1x1"),
          (str(root / "data" / "calibration" / "default_2x2"), "data/calibration/default_2x2"),
+         # Slider stage profiles (square-pixel step, speed ratio), seeded on first run.
+         (str(root / "data" / "calibration" / "stage"), "data/calibration/stage"),
          (str(root / "calib.json"), ".")]
 datas += [item for item in collect_data_files("webview", subdir="lib") if x64_resource(item[0])]
 # The IC4 wheel includes its SDK EULA. It does not include the separately installed GenTL driver.
 datas += copy_metadata("imagingcontrol4")
 binaries = []
-for package in ("imagingcontrol4", "webview", "pythonnet", "clr_loader"):
+for package in ("imagingcontrol4", "webview", "pythonnet", "clr_loader", "winrt"):
     binaries += [item for item in collect_dynamic_libs(package) if x64_resource(item[0])]
+# YC Onion slider over Bluetooth LE: bleak picks its WinRT backend at run time
+# (bleak.backends.scanner / client import it inside a function), and the
+# contrib hook for bleak still targets the old .NET backend.
+bluetooth_imports = collect_submodules("bleak.backends.winrt") + collect_submodules("winrt")
 
 a = Analysis(
     [str(root / "desktop" / "main.py")], pathex=[str(root)],
@@ -47,7 +55,8 @@ a = Analysis(
                    "imagingcontrol4", "clr", "pythonnet", "clr_loader",
                    "webview.platforms.winforms", "webview.platforms.edgechromium",
                    "uvicorn.logging", "uvicorn.loops.asyncio", "uvicorn.protocols.http.h11_impl",
-                   "uvicorn.protocols.websockets.websockets_impl", "uvicorn.lifespan.on"],
+                   "uvicorn.protocols.websockets.websockets_impl", "uvicorn.lifespan.on",
+                   *bluetooth_imports],
     hookspath=[], runtime_hooks=[],
     excludes=["gi", "cairo", "objc", "AppKit", "Foundation", "WebKit", "webview.platforms.cocoa",
               "PyQt5", "PyQt6", "PySide2", "PySide6", "tkinter", "webview.platforms.qt",

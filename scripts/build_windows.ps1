@@ -9,7 +9,7 @@ offline installer, supplied before building. GenTL camera drivers stay external.
 [CmdletBinding()]
 param(
     [string]$PythonExe = 'python',
-    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '0.3.21',
+    [string]$Version = '',
     [string]$OutputDir = '',
     [string]$IsccPath = '',
     [string]$WebView2Installer = '',
@@ -23,6 +23,13 @@ if ($env:OS -ne 'Windows_NT' -or -not [Environment]::Is64BitOperatingSystem) {
     throw 'Build CSBS on Windows 10/11 x64. Cross-compiling with PyInstaller is not supported.'
 }
 $ProjectDir = Split-Path -Parent $PSScriptRoot
+if (-not $Version) {
+    # shared/version.py is the one place for the version.
+    $VersionMatch = Select-String -LiteralPath (Join-Path $ProjectDir 'shared\version.py') -Pattern 'APP_VERSION = "([^"]+)"'
+    if (-not $VersionMatch) { throw 'APP_VERSION not found in shared\version.py' }
+    $Version = $VersionMatch.Matches[0].Groups[1].Value
+}
+if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Version must be MAJOR.MINOR.PATCH, got '$Version'" }
 if (-not $OutputDir) { $OutputDir = Join-Path $ProjectDir 'dist\windows' }
 $OutputDir = [IO.Path]::GetFullPath($OutputDir)
 $WorkDir = Join-Path $ProjectDir 'build\windows'
@@ -76,11 +83,19 @@ try {
     }
     foreach ($File in @('CSBS.exe', '_internal\calib.json', '_internal\frontend\dist\index.html',
         '_internal\data\calibration\default\build_params.json', '_internal\imagingcontrol4\ic4core.dll',
+        '_internal\data\calibration\stage\CE5FB902E1A4F7.json',
         '_internal\imagingcontrol4\ic4gui.dll', '_internal\pythonnet\runtime\Python.Runtime.dll',
         '_internal\clr_loader\ffi\dlls\amd64\ClrLoader.dll',
         '_internal\webview\lib\Microsoft.Web.WebView2.Core.dll',
         '_internal\webview\lib\Microsoft.Web.WebView2.WinForms.dll',
         '_internal\webview\lib\runtimes\win-x64\native\WebView2Loader.dll')) { Require-File $File }
+    # Bluetooth LE slider: the WinRT extension modules bleak needs on Windows.
+    foreach ($Module in @('_winrt', '_winrt_windows_devices_bluetooth', '_winrt_windows_devices_bluetooth_advertisement',
+        '_winrt_windows_devices_bluetooth_genericattributeprofile', '_winrt_windows_devices_enumeration',
+        '_winrt_windows_foundation', '_winrt_windows_storage_streams')) {
+        $Found = @(Get-ChildItem -LiteralPath (Join-Path $AppDir '_internal') -Recurse -File -Filter "$Module.*.pyd")
+        if ($Found.Count -lt 1) { throw "Missing bundled Bluetooth module: $Module" }
+    }
     $FFmpeg = @(Get-ChildItem -LiteralPath (Join-Path $AppDir '_internal\imageio_ffmpeg\binaries') -Filter '*.exe')
     if ($FFmpeg.Count -ne 1) { throw 'Expected exactly one bundled Windows FFmpeg executable.' }
     Invoke-Checked ($FFmpeg[0].FullName) @('-version')
@@ -116,7 +131,7 @@ try {
         Invoke-Checked $IsccPath ($InstallerArgs + @('packaging/windows-installer.iss'))
         $Artifacts += Join-Path $OutputDir "CSBS-$Version-Windows-x64-Setup.exe"
     }
-    $VersionsJson = & $BuildPython -c "import json,importlib.metadata as m; print(json.dumps({p:m.version(p) for p in ['numpy','opencv-python-headless','tifffile','imageio-ffmpeg','imagingcontrol4','pythonnet','clr-loader','pywebview','pyinstaller']}))"
+    $VersionsJson = & $BuildPython -c "import json,importlib.metadata as m; print(json.dumps({p:m.version(p) for p in ['numpy','opencv-python-headless','tifffile','imageio-ffmpeg','imagingcontrol4','pythonnet','clr-loader','pywebview','pyinstaller','bleak','winrt-runtime']}))"
     if ($LASTEXITCODE -ne 0) { throw 'Could not read build dependency versions.' }
     $Manifest = [ordered]@{
         version = $Version; platform = 'Windows 10/11 x64'; layout = 'PyInstaller one-dir'

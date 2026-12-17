@@ -36,6 +36,7 @@ from services.web_api.routers import (
     zifon,
 )
 from services.zifon.service import ZifonService
+from shared.version import APP_VERSION
 from shared.events import EventBus
 from shared.hardware_memory import HardwareMemory
 from shared.paths import (
@@ -114,7 +115,7 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     app = FastAPI(
         title="HSI Web API",
-        version="0.3.21",
+        version=APP_VERSION,
         description="API управления гиперспектральной системой съёмки",
         lifespan=lifespan,
     )

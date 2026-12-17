@@ -149,6 +149,9 @@ def main() -> int:
         window = webview.create_window(
             "Monitor Capture by Samara University", frontend_url,
             width=1280, height=850, min_size=(960, 640), background_color="#101820", js_api=desktop_api,
+            # A 15.6" 1080p laptop at 125 % has about 1536 × 824 px of work area:
+            # 1280 × 850 would run under the taskbar. Windows opens maximised.
+            maximized=sys.platform == "win32",
         )
 
         desktop_api._window = window

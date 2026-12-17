@@ -1,5 +1,36 @@
 # CSBS для Windows x64
 
+## 0.4.0: скан со слайдером
+
+Версия **0.4.0** собирается из ветки `f/slider-workflow` на Windows-раннере
+GitHub Actions (PyInstaller, Inno Setup, встроенная самопроверка). Версия задана
+в одном месте, `shared/version.py`: её читают API, `packaging/windows.spec`,
+`scripts/build_windows.ps1` и CI. Сборку запускает тег `windows-v0.4.0`;
+тег, не совпадающий с `APP_VERSION`, останавливает сборку.
+
+Изменения для Windows:
+
+- Bluetooth LE для слайдера YC Onion: в пакет входят bleak 3.0.2 и модули WinRT
+  (`winrt-*` 3.2.1). bleak выбирает WinRT-бэкенд во время работы, поэтому модули
+  указаны в spec явно, а скрипт сборки проверяет их наличие.
+- Поток локального API входит в многопоточный COM-режим (MTA): WinRT-бэкенд bleak
+  без цикла сообщений Windows работает только в нём.
+- Профиль слайдера (`data/calibration/stage/*.json`: шаг квадратного пикселя,
+  поправка скорости) копируется при первом запуске в
+  `%LOCALAPPDATA%\CSBS\calibration\stage`. Профиль, измеренный на этой машине,
+  не заменяется.
+- На Windows окно открывается развёрнутым: на ноутбуке 15,6" 1920×1080 с масштабом
+  125 % рабочая область около 1536×824, и окно 1280×850 уходило под панель задач.
+- Самопроверка дополнительно импортирует Bluetooth-стек, проверяет COM-режим
+  потока API, API слайдера (без поиска и подключения), сессий скана и наличие
+  профиля слайдера. Слайдер не двигается, камера не открывается.
+
+На целевом ноутбуке нужны: драйвер IC4 GenTL для камеры, WebView2 Runtime
+(в Windows 11 уже есть; установщик проверяет версию), включённый Bluetooth.
+Установщик не подписан, SmartScreen показывает предупреждение.
+
+## 0.3.21: кросс-упаковка с macOS
+
 Версия **0.3.21**. Установщик:
 `dist/windows-portable-0.3.21/CSBS-0.3.21-Windows-x64-Setup.exe`,
 Контрольные суммы находятся в `SHA256SUMS` рядом с установщиком.
@@ -72,15 +103,17 @@ HSI-обработку, FFmpeg, IC4 SDK и компоненты pywebview.
 Из корня исходного проекта в PowerShell:
 
 ```powershell
-.\scripts\build_windows.ps1 -PythonExe python -Version 0.3.21
+.\scripts\build_windows.ps1 -PythonExe python
 ```
+
+Без `-Version` версия берётся из `shared/version.py`.
 
 При необходимости укажите пути явно:
 
 ```powershell
 .\scripts\build_windows.ps1 `
   -PythonExe "C:\Python310\python.exe" `
-  -Version 0.3.21 `
+  -Version 0.4.0 `
   -OutputDir "dist\windows" `
   -IsccPath "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" `
   -WebView2Installer "C:\Installers\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
@@ -99,12 +132,12 @@ WebView2 нужно предварительно установить на це�
 
 `-SkipInstaller` создаёт только папку приложения и ZIP. `-SkipSelfTest`
 явно пропускает встроенную проверку; такую сборку нельзя считать проверенной.
-Имена результатов при версии 0.3.21:
+Имена результатов при версии 0.4.0:
 
 ```text
 dist/windows/CSBS/CSBS.exe
 dist/windows/CSBS-Windows-x64.zip
-dist/windows/CSBS-0.3.21-Windows-x64-Setup.exe
+dist/windows/CSBS-0.4.0-Windows-x64-Setup.exe
 dist/windows/self-test-report.json
 dist/windows/build-manifest.json
 ```
@@ -232,12 +265,21 @@ JSON-диалог, импорт и сохранение эталона посл�
 при выходе. Физическая проверка камеры включает Preview, Mono8/Mono16,
 биннинг, ROI, запись и последующую сборку куба.
 
-## Ручная сборка в GitHub Actions
+## Сборка в GitHub Actions
 
-Workflow `.github/workflows/build-windows.yml` запускается только вручную
-через `workflow_dispatch`, собирает опубликованный checkout на Windows x64
-и сохраняет результаты как artifacts. Он не публикует релиз и не подписывает
-установщик. Подготовка файла workflow сама по себе не запускает CI.
+Workflow `.github/workflows/build-windows.yml` запускается тегом `windows-vX.Y.Z`
+(версия из тега должна совпадать с `shared/version.py`) или вручную через
+`workflow_dispatch`. Ручной запуск доступен, только если workflow есть в ветке
+по умолчанию репозитория; в форке без него используйте тег:
+
+```bash
+git tag windows-v0.4.0
+git push fork windows-v0.4.0
+```
+
+Workflow собирает checkout на Windows x64 и сохраняет результаты как artifacts
+`CSBS-Windows-x64` и `CSBS-Windows-self-test`. Он не публикует релиз и не
+подписывает установщик. Inno Setup ставится через Chocolatey, если его нет на раннере.
 Если выбрать `skip_self_test`, manifest отражает отсутствие проверки;
 такой artifact требует отдельного запуска проверки на Windows. В workflow
 не добавлен офлайн-установщик WebView2 или системный драйвер камеры.
