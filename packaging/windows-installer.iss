@@ -1,6 +1,6 @@
 ; Compile with Inno Setup 6.3+; optional WebView2 is an official offline x64 installer.
 #ifndef AppVersion
-  #define AppVersion "0.4.1"
+  #define AppVersion "0.4.2"
 #endif
 #ifndef BuildDir
   #define BuildDir "..\dist\windows\CSBS"
@@ -117,4 +117,4 @@ begin
   Info.Caption := 'Camera capture requires the official Imaging Source IC4 GenTL driver, installed separately with its vendor installer. Offline cube processing does not require a connected camera.' + #13#10 + #13#10 +
     'Recordings, calibration profiles and settings are stored in %LOCALAPPDATA%\CSBS. Upgrades and uninstallation preserve this folder. Close CSBS before updating or uninstalling.';
 end;
-; Deliberately no UninstallDelete entry: user data is outside {app} and is never removed.
+// User data lives outside the application directory and survives uninstall.

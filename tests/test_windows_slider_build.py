@@ -32,6 +32,17 @@ def test_one_version_for_api_installer_and_build():
     assert "shared\\version.py" in script and "'0.3.21'" not in script
 
 
+def test_installer_code_uses_pascal_comments():
+    # ISCC treats a semicolon comment inside [Code] as a Pascal statement.
+    installer = (ROOT / "packaging" / "windows-installer.iss").read_text(encoding="utf-8")
+    in_code = False
+    for line in installer.splitlines():
+        if re.fullmatch(r"\[\w+\]", line.strip()):
+            in_code = line.strip().lower() == "[code]"
+        if in_code:
+            assert not line.lstrip().startswith(";"), line
+
+
 def test_ci_builds_from_a_windows_tag_that_matches_the_version():
     workflow = (ROOT / ".github" / "workflows" / "build-windows.yml").read_text(encoding="utf-8")
     assert "- 'windows-v*'" in workflow

@@ -1,11 +1,11 @@
 # CSBS для Windows x64
 
-## Сканирование со слайдером в 0.4.1
+## Сканирование со слайдером в 0.4.2
 
-Версия **0.4.1** собирается из ветки `f/slider-workflow` на Windows-раннере
+Версия **0.4.2** собирается из ветки `f/slider-workflow` на Windows-раннере
 GitHub Actions (PyInstaller, Inno Setup, встроенная самопроверка). API,
 `packaging/windows.spec`, `scripts/build_windows.ps1` и CI читают версию из
-`shared/version.py`. Тег `windows-v0.4.1` запускает сборку, только если его
+`shared/version.py`. Тег `windows-v0.4.2` запускает сборку, только если его
 номер совпадает с `APP_VERSION`.
 
 После обновления подтвердите или заново задайте точки A и B и повторите
@@ -14,7 +14,8 @@ GitHub Actions (PyInstaller, Inno Setup, встроенная самопрове
 скорость выбранного плана. Во время прохода положение каретки видно на превью.
 
 В 0.4.0 самопроверка останавливалась при чтении профиля с кириллицей через
-системную кодировку Windows. В 0.4.1 профили читаются в UTF-8. Лазерная
+системную кодировку Windows. Начиная с 0.4.1 профили читаются в UTF-8.
+В 0.4.2 исправлена ошибка компиляции установщика Inno Setup. Лазерная
 калибровка работает без SciPy, а самопроверка EXE восстанавливает положение
 линии 532 нм на синтетическом кадре.
 
@@ -123,7 +124,7 @@ HSI-обработку, FFmpeg, IC4 SDK и компоненты pywebview.
 ```powershell
 .\scripts\build_windows.ps1 `
   -PythonExe "C:\Python310\python.exe" `
-  -Version 0.4.1 `
+  -Version 0.4.2 `
   -OutputDir "dist\windows" `
   -IsccPath "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" `
   -WebView2Installer "C:\Installers\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
@@ -142,12 +143,12 @@ WebView2 нужно предварительно установить на це�
 
 `-SkipInstaller` создаёт только папку приложения и ZIP. `-SkipSelfTest`
 явно пропускает встроенную проверку; такую сборку нельзя считать проверенной.
-Для версии 0.4.1 скрипт создаёт следующие файлы
+Для версии 0.4.2 скрипт создаёт следующие файлы
 
 ```text
 dist/windows/CSBS/CSBS.exe
 dist/windows/CSBS-Windows-x64.zip
-dist/windows/CSBS-0.4.1-Windows-x64-Setup.exe
+dist/windows/CSBS-0.4.2-Windows-x64-Setup.exe
 dist/windows/self-test-report.json
 dist/windows/build-manifest.json
 ```
@@ -283,8 +284,8 @@ Workflow `.github/workflows/build-windows.yml` запускается тегом
 по умолчанию репозитория; в форке без него используйте тег:
 
 ```bash
-git tag windows-v0.4.1
-git push fork windows-v0.4.1
+git tag windows-v0.4.2
+git push fork windows-v0.4.2
 ```
 
 Workflow собирает checkout на Windows x64 и сохраняет результаты как artifacts
