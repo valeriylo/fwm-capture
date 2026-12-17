@@ -70,7 +70,9 @@ sys.meta_path.insert(0, RejectHeavy())
 from services.hsi.service import HSIBuilderAdapter
 from services.hsi.viewer import synthesize_rgb_png
 from services.web_api.app import create_app
+from desktop.self_test import check_laser_calibration
 assert create_app()
+assert check_laser_calibration()["wavelength_nm"] == 532.0
 '''
     result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr

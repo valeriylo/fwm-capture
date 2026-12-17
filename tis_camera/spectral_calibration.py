@@ -325,10 +325,26 @@ class Peak:
 
 
 def _baseline(profile: np.ndarray, window: int) -> np.ndarray:
-    from scipy.ndimage import median_filter
+    return _column_baseline(profile[:, None], window)[:, 0]
 
+
+def _column_baseline(image: np.ndarray, window: int) -> np.ndarray:
+    """Median along sensor rows, repeating the nearest row at each edge."""
+    result = np.empty_like(image)
+    if not image.size:
+        return result
     window = max(5, window | 1)
-    return median_filter(profile, size=window, mode="nearest")
+    radius = window // 2
+    # Partition copies its input. A full 1536 × 2048 frame with a 41-row
+    # window would need almost 1 GiB, so process up to 16 MiB of windows at once.
+    height, width = image.shape
+    columns = max(1, (16 * 1024**2) // (height * window * image.itemsize))
+    for start in range(0, width, columns):
+        block = slice(start, start + columns)
+        padded = np.pad(image[:, block], ((radius, radius), (0, 0)), mode="edge")
+        windows = np.lib.stride_tricks.sliding_window_view(padded, window, axis=0)
+        result[:, block] = np.partition(windows, radius, axis=-1)[..., radius]
+    return result
 
 
 def find_narrow_peaks(
@@ -615,12 +631,6 @@ def calibrate_from_laser(
         symmetry_error_rows=None if symmetry_error is None else round(float(symmetry_error) * 1.0, 2),
         warnings=warnings,
     )
-
-
-def _column_baseline(image: np.ndarray, window: int) -> np.ndarray:
-    from scipy.ndimage import median_filter
-
-    return median_filter(image, size=(max(5, window | 1), 1), mode="nearest")
 
 
 def _smooth(values: np.ndarray, width: int) -> np.ndarray:

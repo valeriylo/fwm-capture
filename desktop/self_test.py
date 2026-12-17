@@ -449,6 +449,27 @@ def check_avi_zyfon_pipeline(root: Path) -> dict:
     return checks
 
 
+def check_laser_calibration() -> dict:
+    """Exercise the spectral line detector with no camera or external libraries."""
+    import numpy as np
+    from tis_camera.spectral_calibration import CaptureGeometry, calibrate_from_laser, frames_from_arrays
+
+    # Zero order at sensor row 1100, first orders at +/-200 rows, second at -400.
+    frame = np.full((768, 48), 150, dtype=np.float32)
+    frame[500, :] += 1200
+    frame[300, 16:32] += 1000
+    frame[700, 16:32] += 850
+    frame[100, 16:32] += 300
+    geometry = CaptureGeometry(offset_y=600, height=frame.shape[0])
+    fit = calibrate_from_laser(frames_from_arrays([frame]), geometry, laser_nm=532.0)
+    calibration = fit.calibration
+    assert calibration.method == "laser_2nd_order" and calibration.side == -1
+    assert abs(calibration.zero_order_row - 1100) < 0.1
+    assert abs(calibration.wavelength_at(900) - 532) < 0.1
+    return {"method": calibration.method, "zero_order_row": calibration.zero_order_row,
+            "wavelength_nm": round(calibration.wavelength_at(900), 2)}
+
+
 def check_bluetooth_runtime() -> dict:
     """Import the Bluetooth LE stack the slider uses; never scans or connects."""
     import importlib.metadata as metadata
@@ -475,7 +496,8 @@ def check_bluetooth_runtime() -> dict:
 
 
 def run_self_test(report_path: Path) -> int:
-    report = {"ok": False, "executable": sys.executable, "platform": sys.platform, "checks": {}}
+    report = {"ok": False, "executable": sys.executable, "platform": sys.platform,
+              "utf8_mode": bool(sys.flags.utf8_mode), "checks": {}}
     server = None
     try:
         import numpy as np
@@ -565,6 +587,7 @@ def run_self_test(report_path: Path) -> int:
             report["checks"]["nonlinear_derivative_profile_raw_build"] = check_nonlinear_calibration(root)
             report["checks"]["dark_current_profile_raw_build"] = check_dark_current_profile(root)
 
+        report["checks"]["laser_calibration"] = check_laser_calibration()
         report["checks"]["local_hsi_engine"] = True
         unwanted = {"hs", "torch", "scipy", "sklearn", "numba", "llvmlite", "panel", "bokeh", "rasterio"}
         imported = unwanted.intersection(name.split(".")[0] for name in sys.modules)
@@ -572,6 +595,7 @@ def run_self_test(report_path: Path) -> int:
 
         server = LocalServer()
         server.start()
+        report["api_version"] = server.app.version
         with urlopen(server.url + "/health") as response:
             assert json.load(response) == {"status": "ok"}
         with urlopen(server.url + "/") as response:

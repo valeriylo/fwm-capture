@@ -122,7 +122,8 @@ def test_nonlinear_self_test_saves_literal_grid_and_builds_exact_raw_signal(tmp_
     assert checks["model"] == "nonlinear" and checks["degree"] >= 2
     assert checks["use_derivative"] is True and np.isfinite(checks["derivative_rmse"])
     assert checks["maximum_row_error"] < .7
-    profile = json.loads((tmp_path / "nonlinear_calibration" / checks["calibration_profile"] / "profile.json").read_text())
+    path = tmp_path / "nonlinear_calibration" / checks["calibration_profile"] / "profile.json"
+    profile = json.loads(path.read_text(encoding="utf-8"))
     rows = np.asarray(profile["result"]["spectral_sampling_rows"])
     assert np.ptp(np.diff(rows)) > .1
     expected = np.stack([np.rint(rows[None, :] * 220 + np.arange(4)[:, None] * 7 + index * 300).astype(np.uint16)
@@ -146,7 +147,7 @@ def test_dark_profile_self_test_persists_grid_and_corrects_raw16_exactly(tmp_pat
                       "parameter_readback": True, "fractional_mean_preserved": True,
                       "decreasing_nonuniform_rows": True, "pixels_exact": True,
                       "output_formats": ["tiff", "envi"]}
-    recorded = json.loads((tmp_path / "dark_corrected_mono16_build_params.json").read_text())
+    recorded = json.loads((tmp_path / "dark_corrected_mono16_build_params.json").read_text(encoding="utf-8"))
     assert recorded["capture_settings"]["exposure_us"] == 2000
     assert recorded["capture_settings"]["gain_db"] == 2
     for extension in ("tiff", "dat"):

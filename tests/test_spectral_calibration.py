@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -18,6 +19,8 @@ from tis_camera.roi import SensorRoi
 from tis_camera.spectral_calibration import (
     CaptureGeometry,
     SpectralCalibration,
+    _baseline,
+    _column_baseline,
     calibrate_from_laser,
     fit_dispersion,
     frames_from_arrays,
@@ -78,6 +81,23 @@ def test_fit_dispersion_linear_and_quadratic():
     assert c2 == pytest.approx(RIG.coefficients[1], rel=1e-4)
 
 
+@pytest.mark.parametrize("dtype", [np.uint16, np.float32, np.float64])
+@pytest.mark.parametrize("window", [2, 20, 41])
+def test_laser_baseline_matches_nearest_median(dtype, window):
+    ndimage = pytest.importorskip("scipy.ndimage")
+    # Non-contiguous columns, a profile shorter than the window and, for
+    # float64 with 41 rows, a frame large enough to cross a block boundary.
+    image = np.random.default_rng(4).integers(0, 4096, size=(128, 850)).astype(dtype)[:, ::2]
+    profile = image[:7, 0]
+    size = max(5, window | 1)
+    for actual, expected in (
+        (_baseline(profile, window), ndimage.median_filter(profile, size=size, mode="nearest")),
+        (_column_baseline(image, window), ndimage.median_filter(image, size=(size, 1), mode="nearest")),
+    ):
+        assert actual.dtype == expected.dtype
+        np.testing.assert_array_equal(actual, expected)
+
+
 def _synthetic_frames(*, moving: bool, frames: int = 30, seed: int = 1):
     """Lamp-lit spectrograph frames with a 532 nm laser on columns 60-75."""
 
@@ -113,7 +133,9 @@ def _synthetic_frames(*, moving: bool, frames: int = 30, seed: int = 1):
 
 
 @pytest.mark.parametrize("moving", [False, True])
-def test_calibrate_from_laser_recovers_rig(moving):
+def test_calibrate_from_laser_recovers_rig(moving, monkeypatch):
+    # The packaged desktop runtime deliberately excludes SciPy.
+    monkeypatch.setitem(sys.modules, "scipy.ndimage", None)
     frames, geometry = _synthetic_frames(moving=moving)
     fit = calibrate_from_laser(frames_from_arrays(frames), geometry, laser_nm=532.0)
     calibration = fit.calibration

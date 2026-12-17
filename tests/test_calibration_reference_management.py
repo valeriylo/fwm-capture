@@ -73,7 +73,7 @@ def test_delete_imported_object_preserves_other_batch_objects_and_reimport_name(
     service.rename_reference('first', 'Переименованный')
     service.delete_reference('first')
     record_path = next(service._reference_directory().glob('*.json'))
-    assert json.loads(record_path.read_text())['objects'] == {'second': spectrum('Другой')}
+    assert json.loads(record_path.read_text(encoding='utf-8'))['objects'] == {'second': spectrum('Другой')}
     service.import_references(json.dumps({'first': spectrum('После загрузки')}).encode(), 'new.json')
     assert service.reference('first')[0]['label'] == 'После загрузки'
     service.delete_reference('second')
