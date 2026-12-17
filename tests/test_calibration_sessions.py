@@ -149,7 +149,7 @@ def test_saved_profile_uses_cached_immutable_result_and_measurement_provenance(s
 
     profile = session.save("Неизменный снимок", result["result_id"])
     directory = session.calibration_dir / profile["name"]
-    saved = json.loads((directory / "profile.json").read_text())
+    saved = json.loads((directory / "profile.json").read_text(encoding="utf-8"))
     build = json.loads((directory / "build_params.json").read_text())
     assert saved["result"] == expected_fit
     assert saved["provenance"] == expected_fit["provenance"]
@@ -340,7 +340,7 @@ def test_restore_rejects_changed_reference_without_partial_registration(session,
 def test_restore_validates_archived_measurements_before_registration(session, fake_solver, corruption):
     profile, _ = restorable_profile(session, fake_solver)
     path = session.calibration_dir / profile["name"] / "profile.json"
-    stored = json.loads(path.read_text())
+    stored = json.loads(path.read_text(encoding="utf-8"))
     sample = stored["provenance"]["measurements"][0]
     if corruption == "nan": sample["intensity"][5] = float("nan")
     elif corruption == "region": sample["region"]["x_end"] = 100
@@ -371,7 +371,7 @@ def test_failed_calculation_archives_reproducible_inputs(session, fake_solver):
     with pytest.raises(ValueError, match="Spectrum mismatch"):
         session.solve([original["measurement_id"]], 400, 1000, 3)
     path, = (session.calibration_dir / "diagnostics").glob("failed-*.json")
-    stored = json.loads(path.read_text())
+    stored = json.loads(path.read_text(encoding="utf-8"))
     assert stored["error"] == "Spectrum mismatch"
     assert stored["measurements"] == [original]
     assert stored["reference_objects"][0]["id"] == original["object_id"]

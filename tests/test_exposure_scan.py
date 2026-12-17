@@ -291,7 +291,7 @@ def test_three_passes_alternate_without_empty_returns_and_apply_only_tested_pair
     assert manager.properties.values['PixelFormat'] == before['PixelFormat']
     assert head.status()['h'] == pytest.approx(state['right_h'], abs=1)
     assert head.status()['reserved_by'] is None
-    report = json.loads(open(state['report_path']).read())
+    report = json.loads(open(state['report_path'], encoding='utf-8').read())
     assert report['status'] == 'completed' and len(report['passes']) == 3
     assert list(controller.reports_dir.iterdir()) == [controller.reports_dir/(state['job_id']+'.json')]
     controller.restore_original(state['job_id'])
@@ -523,7 +523,7 @@ def test_insufficient_angular_coverage_still_fails_and_keeps_failed_measurement(
     assert state['recommended'] is None and len(state['passes']) == 2
     assert state['failed_pass']['pass_index'] == 3
     assert state['failed_pass']['max_step_deg'] == 4
-    saved = json.loads(open(state['report_path']).read())
+    saved = json.loads(open(state['report_path'], encoding='utf-8').read())
     assert saved['failed_pass'] == state['failed_pass']
 
 
@@ -543,7 +543,7 @@ def test_late_cancel_during_restoration_keeps_cancelled_report_and_original_valu
     state = done(controller)
     assert state['status'] == 'cancelled' and state['restored'], state
     assert manager.properties.values == before
-    assert json.loads(open(state['report_path']).read())['status'] == 'cancelled'
+    assert json.loads(open(state['report_path'], encoding='utf-8').read())['status'] == 'cancelled'
 
 
 @pytest.mark.parametrize('changes', [dict(exposure_us=1), dict(gain_db=100), dict(max_exposure_us=1)])
@@ -652,7 +652,7 @@ def test_three_passes_relookup_dark_map_for_actual_settings_and_constrain_search
         assert 250 <= capture['exposure_us'] <= 1000 and 2 <= capture['gain_db'] <= 5
         assert record['dark_current']['profile_id'] == profile
         assert record['maximum'] < record['raw_maximum']
-    saved = json.loads(open(state['report_path']).read())
+    saved = json.loads(open(state['report_path'], encoding='utf-8').read())
     assert saved['passes'][2]['dark_current']['entries']
 
 

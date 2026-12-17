@@ -88,7 +88,7 @@ def _assert_profile_recording(tmp_path, source_result, dtype):
     root = tmp_path / "calibration"
     profile = save_profile(root, "nonlinear integration", result)
     profile_dir = root / profile["name"]
-    persisted = json.loads((profile_dir / "profile.json").read_text())
+    persisted = json.loads((profile_dir / "profile.json").read_text(encoding="utf-8"))
     assert persisted["result"]["mapping"] == result["mapping"]
     assert persisted["result"]["method"] == result["method"]
     assert persisted["result"].get("model") == result.get("model")

@@ -298,7 +298,7 @@ def check_nonlinear_calibration(root: Path) -> dict:
 
     profile = service.save("offline-nonlinear", fit["result_id"])
     profile_dir = calibration_dir / profile["name"]
-    persisted = json.loads((profile_dir / "profile.json").read_text())
+    persisted = json.loads((profile_dir / "profile.json").read_text(encoding="utf-8"))
     assert persisted["result"]["mapping"] == fit["mapping"], "Saved nonlinear mapping changed"
     source = root / "nonlinear_mono16.raw"
     frames = [(np.arange(height)[:, None] * 220 + np.arange(width)[None, :] * 7 + index * 300).astype(np.uint16)
@@ -316,7 +316,7 @@ def check_nonlinear_calibration(root: Path) -> dict:
         active_mode=CaptureMode(width, height, 9), calibration_dir=profile_dir,
         applied_roi=SensorRoi(0, 0, width, height),
     )
-    embedded = json.loads(metadata_path.read_text())["hyper_device_params"]
+    embedded = json.loads(metadata_path.read_text(encoding="utf-8"))["hyper_device_params"]
     assert embedded["spectral_sampling_rows"] == fit["spectral_sampling_rows"], "Recorded nonlinear grid changed"
     expected = np.stack([np.column_stack([
         np.rint(np.interp(rows, np.arange(height), frame[:, column])).astype(np.uint16)
@@ -398,7 +398,7 @@ def check_dark_current_profile(root: Path) -> dict:
         active_mode=mode, calibration_dir=calibration, applied_roi=roi, camera_serial=serial,
         observed_settings={"exposure_us": 2000, "gain_db": 2},
     )
-    recorded = json.loads(metadata_path.read_text())["capture_settings"]
+    recorded = json.loads(metadata_path.read_text(encoding="utf-8"))["capture_settings"]
     assert recorded["camera_serial"] == serial and recorded["exposure_us"] == 2000 and recorded["gain_db"] == 2
     assert recorded["parameter_readback"] == {"exposure_us": True, "gain_db": True}
     dark_strip = (200 + np.asarray(rows)[None, :] * .625
@@ -492,7 +492,7 @@ def run_self_test(report_path: Path) -> int:
         ffmpeg = _resolve_ffmpeg()
         if not ffmpeg:
             raise RuntimeError("Bundled FFmpeg not found")
-        version = subprocess.check_output([ffmpeg, "-version"], text=True).splitlines()[0]
+        version = subprocess.check_output([ffmpeg, "-version"], text=True, encoding="utf-8", errors="replace").splitlines()[0]
         report["checks"]["ffmpeg"] = {"path": ffmpeg, "version": version}
 
         with tempfile.TemporaryDirectory(prefix="self-test-", dir=DATA_DIR) as tmp:
@@ -503,7 +503,7 @@ def run_self_test(report_path: Path) -> int:
                 frame = (np.arange(128).reshape(8, 16) + index * 10).astype(np.uint8)
                 if not cv2.imwrite(str(frames / f"{index:03}.png"), frame):
                     raise RuntimeError("PNG encoding failed")
-            metadata = json.loads((DATA_DIR / "calibration" / "default" / "build_params.json").read_text())
+            metadata = json.loads((DATA_DIR / "calibration" / "default" / "build_params.json").read_text(encoding="utf-8"))
             metadata["hyper_device_params"].update({
                 "roi": {"top_left": [0, 0], "bottom_right": [16, 8]},
                 "wavelengths": [450, 500, 550, 600, 650, 700, 750, 800],

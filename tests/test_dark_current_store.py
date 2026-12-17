@@ -231,7 +231,7 @@ def test_corrupt_and_oversized_array_rejected_before_numpy_allocation(tmp_path, 
     store = DarkCurrentStore(tmp_path)
     profile_id, _, _ = _profile(store, points=((100, 0),))
     directory = tmp_path / profile_id
-    profile = json.loads((directory / "profile.json").read_text())
+    profile = json.loads((directory / "profile.json").read_text(encoding="utf-8"))
     entry = profile["entries"][0]
     payload = directory / entry["file"]
     with payload.open("wb") as stream:

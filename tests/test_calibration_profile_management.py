@@ -197,7 +197,7 @@ def test_directory_alias_is_rejected_even_when_not_reported_as_a_posix_symlink(t
     for operation in (lambda: rename_profile(tmp_path, "alias", "Changed"), lambda: delete_profile(tmp_path, "alias")):
         with pytest.raises(ValueError, match="ссылк"):
             operation()
-    assert json.loads((tmp_path / saved["name"] / "profile.json").read_text()) == saved
+    assert json.loads((tmp_path / saved["name"] / "profile.json").read_text(encoding="utf-8")) == saved
 
 
 @pytest.mark.parametrize("operation", ["rename", "delete"])

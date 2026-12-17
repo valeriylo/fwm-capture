@@ -85,8 +85,11 @@ version_info = VSVersionInfo(
     ])]), VarFileInfo([VarStruct("Translation", [1033, 1200])])],
 )
 pyz = PYZ(a.pure)
+# Python UTF-8 mode (-X utf8): text files default to UTF-8 instead of the
+# Windows code page, also inside third-party libraries. CSBS code names the
+# encoding itself (tests/test_text_encoding.py); this is the backstop.
 exe = EXE(
-    pyz, a.scripts, [], exclude_binaries=True, name="CSBS", debug=False,
+    pyz, a.scripts, [("X utf8", None, "OPTION")], exclude_binaries=True, name="CSBS", debug=False,
     bootloader_ignore_signals=False, strip=False, upx=False, console=False,
     icon=str(root / "build" / "windows" / "CSBS.ico"), version=version_info,
 )

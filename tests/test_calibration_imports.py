@@ -263,7 +263,7 @@ def test_actual_selected_reference_change_rejects_capture_solve_and_save(service
     measured = add(service, object_id)
     result = service.solve([measured["measurement_id"]], 400, 600, 3)
     path = next((service.calibration_dir / "reference_objects").glob("*.json")) if storage == "imported" else service.reference_path
-    payload = json.loads(path.read_text())
+    payload = json.loads(path.read_text(encoding="utf-8"))
     objects = payload["objects"] if storage == "imported" else payload
     objects[object_id]["intensity"][1] += 1
     path.write_text(json.dumps(payload))

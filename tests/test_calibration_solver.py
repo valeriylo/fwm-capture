@@ -163,7 +163,7 @@ def test_packaged_calibration_pipeline_builds_named_profile_mono16_cube(tmp_path
     assert report["unchanged_fit_saved_after_import"] and report["bundled_references_unchanged"]
     assert report["imported_reference_profile_mono16"]
     imported = next((tmp_path / "calibration").glob("offline-imported-reference-*/profile.json"))
-    provenance = json.loads(imported.read_text())["provenance"]
+    provenance = json.loads(imported.read_text(encoding="utf-8"))["provenance"]
     assert {item["object_id"] for item in provenance["measurements"]} == {
         "red_laser", report["imported_reference_id"],
     }

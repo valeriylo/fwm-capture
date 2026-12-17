@@ -182,7 +182,7 @@ class LocalServer:
         self.socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         port_file = DATA_DIR / ".desktop-port"
         try:
-            port = int(port_file.read_text())
+            port = int(port_file.read_text(encoding="utf-8"))
             if not 1024 <= port <= 65535:
                 port = 0
         except (OSError, ValueError):
