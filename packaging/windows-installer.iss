@@ -1,6 +1,6 @@
 ; Compile with Inno Setup 6.3+; optional WebView2 is an official offline x64 installer.
 #ifndef AppVersion
-  #define AppVersion "0.4.2"
+  #define AppVersion "0.4.3"
 #endif
 #ifndef BuildDir
   #define BuildDir "..\dist\windows\CSBS"

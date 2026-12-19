@@ -51,7 +51,7 @@ app = BUNDLE(
     coll, name="CSBS.app", icon=str(root / "build" / "macos" / "CSBS.icns"),
     bundle_identifier="com.csbs.desktop",
     info_plist={"CFBundleName": "CSBS", "CFBundleDisplayName": "CSBS",
-                "CFBundleShortVersionString": version, "CFBundleVersion": "25",
+                "CFBundleShortVersionString": version, "CFBundleVersion": "26",
                 "LSMinimumSystemVersion": deployment_target, "NSHighResolutionCapable": True,
                 "NSCameraUsageDescription": "CSBS использует камеру для гиперспектральной съёмки.",
                 "NSBluetoothAlwaysUsageDescription": "CSBS использует Bluetooth для поиска слайдера YC Onion и управления его движением при съёмке.",

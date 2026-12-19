@@ -84,7 +84,7 @@ Build the standalone **CSBS.app** on **Apple Silicon, macOS 15 or later**.
 ```
 
 Outputs: `dist/macos/CSBS.app` and `dist/macos/CSBS-macOS-arm64.zip`.
-Set `CSBS_DIST_DIR=dist/macos-0.4.2` for a versioned output folder.
+Set `CSBS_DIST_DIR=dist/macos-0.4.3` for a versioned output folder.
 The app includes Python, the built React UI, HSI libraries, Aravis, the
 CoreBluetooth backend for YC Onion and FFmpeg.
 User data is stored separately in `~/Library/Application Support/CSBS/`.
