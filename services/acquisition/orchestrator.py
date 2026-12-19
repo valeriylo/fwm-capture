@@ -171,7 +171,7 @@ class ScanOrchestrator:
                     # drains and unpacks the AVI. Stop the motor immediately.
                     if recording.status in {"processing", "completed"} and not motion_task.done():
                         qc_flags.extend(["CAMERA_ENDED_BEFORE_STAGE", "SYNC_UNCERTAIN"])
-                        raise RuntimeError("Камера остановилась до достижения точки B")
+                        raise RuntimeError("Камера остановилась до конца прохода")
                     await asyncio.sleep(self._poll_interval_s)
                 motion = await motion_task
             except BaseException:

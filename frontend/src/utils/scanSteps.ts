@@ -68,7 +68,7 @@ export interface WorkflowFacts {
 export const STEP_TITLES: Record<StepId, string> = {
   hardware: 'Оборудование',
   scene: 'Сцена и эталон',
-  range: 'Точки A и B',
+  range: 'Начало и конец съёмки',
   focus: 'Фокус и диафрагма',
   autosetup: 'Автонастройка',
   dark: 'Тёмный кадр',

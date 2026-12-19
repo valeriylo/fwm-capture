@@ -232,12 +232,13 @@ class YcOnionSliderService:
         if self.connected:
             await self.disconnect()
 
-        discovered = self._discovered.get(identifier)
+        discovered = self._find_discovered(identifier)
         if discovered is None:
             await self.scan()
-            discovered = self._discovered.get(identifier)
+            discovered = self._find_discovered(identifier)
         if discovered is None:
             raise RuntimeError("Слайдер больше не найден. Запустите поиск ещё раз.")
+        identifier = discovered.public.identifier
 
         self._error = None
         self._point_a = None
@@ -292,6 +293,22 @@ class YcOnionSliderService:
 
         self._restore_points()
         return self._status_model()
+
+    def _find_discovered(self, identifier: str) -> _DiscoveredDevice | None:
+        """A found slider with this address or, for the remembered one, its motor ID.
+
+        The BLE address is not a stable key: CoreBluetooth reports a UUID that
+        differs between hosts and may be reassigned, so the web server and the
+        desktop app can see one slider under different addresses. The motor ID
+        in the advertisement is the slider's own serial number.
+        """
+        found = self._discovered.get(identifier)
+        if found is not None:
+            return found
+        last_id = self._last_slider.get("device_id")
+        if not last_id or identifier != self._last_slider.get("identifier"):
+            return None
+        return next((item for item in self._discovered.values() if item.public.device_id == last_id), None)
 
     def _restore_points(self) -> None:
         """Bring back this slider's A/B from the previous session."""
@@ -432,7 +449,7 @@ class YcOnionSliderService:
 
         self._ensure_connected()
         if self._points_restored_at:
-            raise RuntimeError("Подтвердите или задайте заново точки A и B")
+            raise RuntimeError("Подтвердите или задайте заново начало и конец съёмки")
         if self._jogging:
             raise RuntimeError("Сначала остановите ручное перемещение слайдера")
         speed_command = int(round(speed))
@@ -562,7 +579,7 @@ class YcOnionSliderService:
         if position is None:
             raise RuntimeError("Не получена текущая координата слайдера")
         if abs(position - start) > AUTOMATED_POSITION_TOLERANCE:
-            raise RuntimeError("Перед запуском прохода слайдер должен находиться в точке A")
+            raise RuntimeError("Перед запуском прохода слайдер должен находиться в начале")
         result = await self.move_to(end, speed)
         return result.model_copy(update={"start_position": float(start), "end_position": float(end)})
 
@@ -618,11 +635,11 @@ class YcOnionSliderService:
             self._point_b = None
         elif point == "b":
             if self._points_restored_at:
-                raise RuntimeError("Сначала подтвердите точки или задайте A заново")
+                raise RuntimeError("Сначала подтвердите точки или задайте начало заново")
             if self._point_a is None:
-                raise RuntimeError("Сначала установите точку A")
+                raise RuntimeError("Сначала задайте начало")
             if abs(int(coordinate) - self._point_a) < MIN_POINT_SEPARATION:
-                raise RuntimeError("Точка B должна отличаться от точки A")
+                raise RuntimeError("Конец должен отличаться от начала")
             self._point_b = int(coordinate)
         else:
             raise ValueError("point must be 'a' or 'b'")
@@ -853,6 +870,7 @@ class YcOnionSliderService:
             points_restored_at=self._points_restored_at,
             last_identifier=last.get("identifier"),
             last_name=last.get("name"),
+            last_device_id=last.get("device_id"),
         )
 
     @staticmethod

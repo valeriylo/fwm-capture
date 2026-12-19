@@ -12,11 +12,11 @@ from shared.schemas.slider import SliderStatus
 
 def check_range(status: SliderStatus, start: float | None, end: float | None) -> None:
     if status.points_restored_at:
-        raise ValueError("Точки восстановлены из памяти. Проверьте A и B в разделе «Точки A и B».")
+        raise ValueError("Начало и конец восстановлены из памяти. Проверьте их на шаге «Начало и конец съёмки».")
     if not status.points_ready or status.jogging or status.motion_active:
-        raise ValueError("Остановите каретку и задайте точки A и B")
+        raise ValueError("Остановите каретку и задайте начало и конец съёмки")
     if (start, end) != (status.point_a, status.point_b):
-        raise ValueError("Точки A и B изменились. Повторите автонастройку для нового прохода.")
+        raise ValueError("Начало или конец съёмки изменились. Повторите автонастройку для нового прохода.")
 
 
 def _fps_from_mode(mode: str | None) -> float | None:
@@ -62,7 +62,7 @@ def build_scan_plan(
         if slider_status.control_available:
             check_range(slider_status, stage_start, stage_end)
         if stage_start is None or stage_end is None:
-            raise ValueError("Для автоматического скана нужны точки A и B")
+            raise ValueError("Для автоматического скана задайте начало и конец съёмки")
         distance = abs(stage_end - stage_start)
         fps = _fps_from_mode(camera_settings.mode)
         if fps and camera_settings.exposure_us * fps > 1_000_000:
@@ -80,7 +80,7 @@ def build_scan_plan(
                     previous.stage_device_id and previous.stage_device_id != (slider_status.device_id or "unknown")
                     and slider_status.control_available
                 ):
-                    raise ValueError("Слайдер или точки A и B изменились. Повторите автонастройку.")
+                    raise ValueError("Слайдер, начало или конец съёмки изменились. Повторите автонастройку.")
                 if not fps:
                     raise ValueError("Для пересчёта скорости задайте частоту кадров")
                 # Changing gain/exposure/name alone must keep the measured

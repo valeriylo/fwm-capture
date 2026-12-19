@@ -280,6 +280,9 @@ class RawStreamVideoWriter:
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.PIPE,
                 check=False,
+                # The windowed Windows app has no console: without this flag
+                # Windows opens a terminal window for ffmpeg.
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
         except Exception:
             return False
@@ -444,6 +447,8 @@ class Mono16VideoWriter:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             bufsize=1024 * 1024,
+            # Without it Windows shows a terminal for the whole recording.
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         self._codec_fourcc = "FFV1"
 

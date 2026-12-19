@@ -92,6 +92,7 @@ export interface SliderStatus {
   points_restored_at?: string | null
   last_identifier?: string | null
   last_name?: string | null
+  last_device_id?: string | null
   jogging: boolean
   motion_active: boolean
   motion_target: number | null

@@ -36,6 +36,8 @@ class SliderStatus(BaseModel):
     # Last connected slider (kept across server restarts) for a one-click reconnect.
     last_identifier: str | None = None
     last_name: str | None = None
+    # Motor ID of the last slider: the reconnect matches it when the BLE address changed.
+    last_device_id: str | None = None
     jogging: bool = False
     # True while the server drives an automated move (go-to / scan pass);
     # manual jog and point changes are refused until it finishes.

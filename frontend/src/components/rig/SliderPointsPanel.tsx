@@ -10,7 +10,7 @@ import type { SliderStatus, StageProfile } from '../../types/api'
 import { MONO_FONT } from '../../theme'
 import { Panel } from '../scan/StepFrame'
 
-/** Jogging, coordinate, A and B (moved from pages/ConnectionPage.tsx: SliderSetup). */
+/** Jogging, coordinate, start and end points (point_a/point_b; moved from pages/ConnectionPage.tsx: SliderSetup). */
 export function SliderPointsPanel({ hw }: { hw: RigHardware }) {
   const status = hw.sliderStatus
   const { data: profile } = useQuery({
@@ -83,18 +83,18 @@ function SliderPoints({
   const offset = scale && status.coordinate != null && status.point_a != null
     ? distanceLabel(Math.abs(status.coordinate - status.point_a) * scale) : null
   const ratio = profile?.velocity_ratio ?? 1
-  const destination = status.motion_target === status.point_a ? 'A' : status.motion_target === status.point_b ? 'B' : null
+  const destination = status.motion_target === status.point_a ? 'началу' : status.motion_target === status.point_b ? 'концу' : null
 
   const pointColumn = (point: 'a' | 'b') => {
     const value = point === 'a' ? status.point_a : status.point_b
-    const name = point.toUpperCase()
+    const name = point === 'a' ? 'начало' : 'конец'
     const primary = point === 'a' ? status.point_a == null : status.point_a != null && status.point_b == null
     return (
       <Stack spacing={1} sx={{ minWidth: 0 }}>
         <Stack direction="row" spacing={1} sx={{ alignItems: 'baseline' }}>
-          <Typography sx={{ fontWeight: 600, width: 18 }}>{name}</Typography>
+          <Typography sx={{ fontWeight: 600 }}>{point === 'a' ? 'Начало' : 'Конец'}</Typography>
           <Typography sx={{ fontFamily: MONO_FONT, color: value == null ? 'text.secondary' : 'text.primary' }}>
-            {value == null ? 'не задана' : point === 'a' ? 'начало' : distance ? `≈ ${distance} от A` : 'конец'}
+            {value == null ? (point === 'a' ? 'не задано' : 'не задан') : point === 'a' ? 'задано' : distance ? `≈ ${distance} от начала` : 'задан'}
           </Typography>
         </Stack>
         <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
@@ -102,10 +102,10 @@ function SliderPoints({
             disabled={point === 'a'
               ? !movementReady || status.coordinate == null || pointPending || status.jogging
               : restored || !movementReady || !canSetB || pointPending || status.jogging}>
-            {value == null ? `Задать ${name} здесь` : `Заменить ${name} текущей`}
+            {value == null ? `Задать ${name} здесь` : `Перенести ${name} сюда`}
           </Button>
           {status.points_ready && (
-            <Button size="small" onClick={() => onGoto(point)} disabled={gotoBlocked}>Перейти в {name}</Button>
+            <Button size="small" onClick={() => onGoto(point)} disabled={gotoBlocked}>Перейти к {point === 'a' ? 'началу' : 'концу'}</Button>
           )}
         </Stack>
       </Stack>
@@ -127,11 +127,11 @@ function SliderPoints({
           Связь Bluetooth сохранена, но координата ещё не получена. Движение заблокировано; СТОП доступен.
         </Alert>
       )}
-      {/* Before any button that moves to A or B: restored points may be off. */}
+      {/* Before any button that moves to the start or end: restored points may be off. */}
       {restored && (
         <Alert severity="warning">
-          A и B восстановлены из прошлой сессии ({formatSavedAt(status.points_restored_at!)}) и не проверены.
-          {restoredOutside ? ' Каретка сейчас вне A–B.' : ''} Если мотор выключали или каретку двигали руками, задайте обе точки заново.
+          Начало и конец восстановлены из прошлой сессии ({formatSavedAt(status.points_restored_at!)}) и не проверены.
+          {restoredOutside ? ' Каретка сейчас за пределами съёмки.' : ''} Если мотор выключали или каретку двигали руками, задайте обе точки заново.
           {status.points_ready && <Box sx={{ mt: 1 }}><Button size="small" variant="outlined" color="inherit"
             disabled={!movementReady || status.jogging} onClick={onConfirm}>Точки проверены · без движения</Button></Box>}
         </Alert>
@@ -145,7 +145,7 @@ function SliderPoints({
         <Stack spacing={2}>
           <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
             <Typography variant="body2" color="text.secondary">Каретка</Typography>
-            <Typography sx={{ fontFamily: MONO_FONT, minWidth: 96 }}>{offset ? `≈ ${offset} от A` : status.jogging ? 'в движении' : '—'}</Typography>
+            <Typography sx={{ fontFamily: MONO_FONT, minWidth: 96 }}>{offset ? `≈ ${offset} от начала` : status.jogging ? 'в движении' : '—'}</Typography>
             <Box sx={{ flex: 1 }} />
             <ToggleButtonGroup size="small" exclusive value={jogSpeedId} disabled={status.jogging}
               onChange={(_event, value) => value && onJogSpeedChange(value)} aria-label="Скорость стрелок">
@@ -183,7 +183,7 @@ function SliderPoints({
             </Button>
           </Stack>
           <Typography variant="caption" color="text.secondary">
-            Удерживайте стрелку для движения, отпустите для остановки. Время под кнопками — оценка ручного прохода A–B.
+            Удерживайте стрелку для движения, отпустите для остановки. Время под кнопками — оценка ручного прохода от начала до конца.
             Скорость записи рассчитывается отдельно при автонастройке.
             {!scale && ' Для расстояния в см откалибруйте масштаб по карте.'}
           </Typography>
@@ -198,10 +198,10 @@ function SliderPoints({
           </Box>
           <Typography variant="caption" color="text.secondary">
             {status.points_ready
-              ? 'Новая точка A сбрасывает B. Проход возможен в обе стороны.'
+              ? 'Новое начало сбрасывает конец. Съёмка возможна в обе стороны.'
               : status.point_a == null
-                ? 'Подведите каретку к началу объекта и задайте A.'
-                : 'Подведите каретку к концу объекта и задайте B. Новая точка A сбрасывает B.'}
+                ? 'Подведите каретку к краю объекта, с которого начнётся съёмка, и задайте начало.'
+                : 'Подведите каретку к другому краю объекта и задайте конец. Новое начало сбрасывает конец.'}
           </Typography>
         </Stack>
       </Panel>
@@ -210,7 +210,7 @@ function SliderPoints({
 }
 
 /**
- * The pass drawn from A to B (direction-agnostic: A is always on the left,
+ * The pass drawn from start to end (direction-agnostic: the start is always on the left,
  * whichever way the coordinate grows), with the carriage on it. Outside
  * the pass the carriage is pinned to the edge and marked.
  */
@@ -221,7 +221,7 @@ function PassRail({ a, b, carriage, distance }: { a: number; b: number; carriage
   const outside = at != null && (at < -0.01 || at > 1.01)
   const left = at == null ? null : Math.max(0, Math.min(1, at)) * 100
   return (
-    <Box role="img" aria-label={`Проход A → B ${distance ?? ''}`}>
+    <Box role="img" aria-label={`Проход от начала до конца ${distance ?? ''}`}>
       <Box sx={{ position: 'relative', height: 28, mx: 1 }}>
         <Box sx={{ position: 'absolute', left: 0, right: 0, top: 13, height: 2, bgcolor: 'divider' }} />
         <Box sx={{ position: 'absolute', left: 0, right: 0, top: 12, height: 4, borderRadius: 2, bgcolor: 'primary.main', opacity: 0.45 }} />
@@ -235,11 +235,11 @@ function PassRail({ a, b, carriage, distance }: { a: number; b: number; carriage
         )}
       </Box>
       <Stack direction="row" sx={{ fontFamily: MONO_FONT, fontSize: 12, color: 'text.secondary', mt: 0.5 }}>
-        <Box component="span">A</Box>
+        <Box component="span">Начало</Box>
         <Box component="span" sx={{ flex: 1, textAlign: 'center', color: outside ? 'warning.main' : 'text.secondary' }}>
-          {distance && `≈ ${distance} · `}{left == null ? 'A → B' : outside ? 'каретка вне прохода' : `пройдено ${Math.round(left)} %`}
+          {distance && `≈ ${distance} · `}{left == null ? 'начало → конец' : outside ? 'каретка вне прохода' : `пройдено ${Math.round(left)} %`}
         </Box>
-        <Box component="span">B</Box>
+        <Box component="span">Конец</Box>
       </Stack>
     </Box>
   )

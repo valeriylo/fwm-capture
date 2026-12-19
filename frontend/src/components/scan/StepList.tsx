@@ -6,7 +6,7 @@ import type { StepId, StepInfo, StepState } from '../../utils/scanSteps'
 
 const spin = keyframes`to { transform: rotate(360deg); }`
 
-function StepIcon({ state }: { state: StepState }) {
+export function StepIcon({ state }: { state: StepState }) {
   if (state === 'done') {
     return (
       <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden style={{ flex: 'none' }}>

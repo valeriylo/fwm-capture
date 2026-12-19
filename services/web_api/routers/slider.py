@@ -137,12 +137,12 @@ async def slider_move(request: Request, body: SliderMoveRequest) -> SliderStatus
     service = request.app.state.slider_service
     status = await service.get_status(refresh=False)
     if status.point_a is None or status.point_b is None:
-        raise HTTPException(status_code=409, detail="Сначала задайте точки A и B")
+        raise HTTPException(status_code=409, detail="Сначала задайте начало и конец съёмки")
     low, high = sorted((status.point_a, status.point_b))
     if not low <= body.coordinate <= high:
         raise HTTPException(
             status_code=422,
-            detail=f"Координата {body.coordinate} вне отрезка A–B [{low}, {high}]",
+            detail=f"Координата {body.coordinate} за пределами съёмки [{low}, {high}]",
         )
     try:
         await service.move_to(body.coordinate, body.speed)

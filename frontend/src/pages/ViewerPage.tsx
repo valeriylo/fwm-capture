@@ -1,9 +1,11 @@
-import { Alert, Box, Button, ButtonBase, LinearProgress, Typography } from '@mui/material'
+import FolderZipOutlinedIcon from '@mui/icons-material/FolderZipOutlined'
+import { Alert, Box, Button, ButtonBase, LinearProgress, ListSubheader, MenuItem, Typography } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo } from 'react'
 import { Link as RouterLink, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import { CubeReview } from '../components/review/CubeReview'
+import { CrumbMenu } from '../components/shell/CrumbMenu'
 import { ShellSlot } from '../components/shell/ShellSlots'
 import { useSessionState } from '../hooks/useSessionState'
 import { MONO_FONT } from '../theme'
@@ -29,7 +31,8 @@ function sessionLabel(id: string, entries: FileEntry[]): string {
  * «Архив съёмок»: any built cube. Sidebar: grouped by session, newest first.
  * Main: the cube workspace (components/review/CubeReview) — image, probe
  * points, spectra and how the cube was made, a check per part
- * (services/hsi/review.py). Export is its own screen (pages/ExportPage).
+ * (services/hsi/review.py). Export is its own screen (pages/ExportPage),
+ * opened from the end of the cube's toolbar. The top bar switches cubes too.
  */
 export function ViewerPage() {
   const [params, setParams] = useSearchParams()
@@ -95,12 +98,21 @@ export function ViewerPage() {
       </ShellSlot>
       <ShellSlot slot="header">
         {activeId && <Typography sx={{ color: 'text.secondary' }}>/</Typography>}
-        <Typography noWrap sx={{ fontSize: 14, fontWeight: 600, minWidth: 0 }}>{activeId}</Typography>
-        <Box sx={{ flex: 1 }} />
         {activeId && (
-          <Button size="small" variant="contained" component={RouterLink} to={`/viewer/export?hsi=${encodeURIComponent(activeId)}`}>
-            Выгрузка
-          </Button>
+          <CrumbMenu label={activeId} name={`Куб ${activeId}: открыть другой`}>
+            {(close) => groups.flatMap(([id, entries]) => [
+              <ListSubheader key={`session:${id}`} title={id} sx={{ lineHeight: '32px', fontSize: 12 }}>{sessionLabel(id, entries)}</ListSubheader>,
+              ...entries.map((cube) => (
+                <MenuItem key={cube.path} selected={cube.hsi_id === activeId} sx={{ gap: 2, fontSize: 14 }}
+                  onClick={() => { close(); setParams({ hsi: cube.hsi_id ?? '' }) }}>
+                  <Box component="span" sx={{ flex: 1 }}>{cube.hsi_id}</Box>
+                  <Box component="span" sx={{ fontFamily: MONO_FONT, fontSize: 11, color: 'text.secondary' }}>
+                    {shortDate(cube.camera_start_timestamp ?? cube.modified_at)}
+                  </Box>
+                </MenuItem>
+              )),
+            ])}
+          </CrumbMenu>
         )}
       </ShellSlot>
 
@@ -111,7 +123,14 @@ export function ViewerPage() {
         {files.error && <Alert severity="error">{files.error.message}</Alert>}
         {review.isPending && activeId && <LinearProgress />}
         {review.error && <Alert severity="error">Куб {activeId}: {review.error.message}</Alert>}
-        {review.data && <CubeReview review={review.data} />}
+        {review.data && (
+          <CubeReview review={review.data} toolbarAction={
+            <Button variant="contained" startIcon={<FolderZipOutlinedIcon />} component={RouterLink}
+              to={`/viewer/export?hsi=${encodeURIComponent(activeId)}`} sx={{ height: 40 }}>
+              Выгрузка
+            </Button>
+          } />
+        )}
       </Box>
     </>
   )

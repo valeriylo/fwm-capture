@@ -21,6 +21,11 @@ const LEFT = 44
 const RIGHT = 18
 const TOP = 12
 const AXIS = 54 // strip, wavelength labels and the unit under the plot
+// One-line title row above the plot. Beside the cube image, CubeReview moves
+// the image down by PLOT_OFFSET so the image and the plot frame share a top.
+const HEADER = 36
+const HEADER_GAP = 8
+export const PLOT_OFFSET = HEADER + HEADER_GAP + TOP
 
 // Approximate colours of the visible range for the strip under the x axis.
 const SPECTRUM_STOPS: Array<[number, string]> = [
@@ -48,13 +53,15 @@ function format(value: number, reflectance: boolean): string {
  * above the axis are drawn at the top; the hover readout gives them exactly).
  * Hovering shows every value at the nearest band.
  */
-export function SpectraChart({ wavelengths, series, reflectance, weakBelowNm, height = 280, hint, hsiId, loading, probeSize }: {
+export function SpectraChart({ wavelengths, series, reflectance, weakBelowNm, height = 280, plotHeight, hint, hsiId, loading, probeSize }: {
   wavelengths: number[]
   series: SpectrumSeries[]
   reflectance: boolean
   weakBelowNm?: number | null
   /** Total height in CSS px. */
   height?: number
+  /** Height of the plot frame alone, to match an image beside it; overrides height. */
+  plotHeight?: number
   /** Shown under the plot while nothing is hovered. */
   hint?: string
   hsiId: string
@@ -68,7 +75,7 @@ export function SpectraChart({ wavelengths, series, reflectance, weakBelowNm, he
   const svgRef = useRef<SVGSVGElement>(null)
   const [boxRef, box] = useElementSize<HTMLDivElement>()
   const WIDTH = Math.max(280, box.width || 560)
-  const HEIGHT = height
+  const HEIGHT = plotHeight != null ? TOP + plotHeight + AXIS : height
   const PLOT_BOTTOM = HEIGHT - AXIS
   if (wavelengths.length < 2) return <Alert severity="info">Для графика нужны длины волн хотя бы двух каналов.</Alert>
   const title = reflectance ? 'Спектры КСЯ' : 'Сигнал, отсчёты'
@@ -113,10 +120,10 @@ export function SpectraChart({ wavelengths, series, reflectance, weakBelowNm, he
 
   return (
     <Box ref={boxRef} sx={{ minWidth: 0 }}>
-      <Stack direction="row" sx={{ alignItems: 'center', columnGap: 1, flexWrap: 'wrap', mb: 1 }}>
-        <Typography variant="subtitle2">{title}</Typography>
-        <Typography variant="caption" color="text.secondary" sx={{ flex: '1 1 auto' }}>{windowText}</Typography>
-        <Button size="small" variant="outlined" startIcon={<DownloadIcon />} onClick={download}
+      <Stack direction="row" sx={{ alignItems: 'center', columnGap: 1, height: HEADER, mb: `${HEADER_GAP}px` }}>
+        <Typography variant="subtitle2" noWrap sx={{ flex: 'none' }}>{title}</Typography>
+        <Typography variant="caption" color="text.secondary" noWrap sx={{ flex: '1 1 auto', minWidth: 0 }}>{windowText}</Typography>
+        <Button size="small" variant="outlined" startIcon={<DownloadIcon />} onClick={download} sx={{ flex: 'none' }}
           disabled={saving || loading || !series.length} aria-label="Скачать график PNG">PNG</Button>
       </Stack>
       {saveError && <Alert severity="error" onClose={() => setSaveError('')}>{saveError}</Alert>}

@@ -1,4 +1,4 @@
-import { Alert, Box, Button, Typography } from '@mui/material'
+import { Alert, Box, Link, Typography } from '@mui/material'
 import { Link as RouterLink, useSearchParams } from 'react-router-dom'
 import { ExportPanel } from '../components/review/ExportPanel'
 import { ShellSlot } from '../components/shell/ShellSlots'
@@ -11,13 +11,12 @@ export function ExportPage() {
     <>
       <ShellSlot slot="header">
         <Typography sx={{ color: 'text.secondary' }}>/</Typography>
-        <Typography noWrap sx={{ fontSize: 14, fontWeight: 600, minWidth: 0 }}>{hsiId || 'куб не выбран'}</Typography>
-        <Typography sx={{ color: 'text.secondary' }}>/ Выгрузка</Typography>
-        <Box sx={{ flex: 1 }} />
-        <Button size="small" color="inherit" component={RouterLink} to={hsiId ? `/viewer?hsi=${encodeURIComponent(hsiId)}` : '/viewer'}
-          sx={{ color: 'text.secondary' }}>
-          ← В архив
-        </Button>
+        {hsiId ? (
+          <Link component={RouterLink} to={`/viewer?hsi=${encodeURIComponent(hsiId)}`} color="text.secondary" underline="hover"
+            noWrap sx={{ fontSize: 14, fontWeight: 600, minWidth: 0 }}>{hsiId}</Link>
+        ) : <Typography noWrap sx={{ fontSize: 14, color: 'text.secondary', minWidth: 0 }}>куб не выбран</Typography>}
+        <Typography sx={{ color: 'text.secondary' }}>/</Typography>
+        <Typography noWrap sx={{ fontSize: 14, fontWeight: 600, flex: 'none' }}>Выгрузка</Typography>
       </ShellSlot>
       <Box sx={{ p: { xs: 2, md: 3 }, maxWidth: 1180 }}>
         <Typography variant="h5" sx={{ mb: 0.5 }}>Выгрузка</Typography>

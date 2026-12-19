@@ -157,7 +157,7 @@ export function AutoSetupPanel({ flow }: { flow: ScanWorkflow }) {
             {alternatives && applied
               ? 'Показан расчёт по одному замеру. При смене режима проверьте, подходит ли тёмный кадр.'
               : automated
-              ? `Каретка пройдёт между A и B${rangeMm ? ' (≈ ' + distanceLabel(rangeMm) + ')' : ''} с включённой камерой. После замера она сама вернётся в A.`
+              ? `Каретка пройдёт от начала до конца съёмки${rangeMm ? ' (≈ ' + distanceLabel(rangeMm) + ')' : ''} с включённой камерой. После замера она сама вернётся к началу.`
               : 'Слайдер отключён. Замер света на месте. Поставьте под щель самую светлую часть сцены.'}
           </Typography>
           {automated && <Typography variant="body2" color="text.secondary">
@@ -166,7 +166,7 @@ export function AutoSetupPanel({ flow }: { flow: ScanWorkflow }) {
             {expectedLines ? `В проходе ≈ ${numberRu(expectedLines, 0)} строк. ` : ''}
             {alternatives ? 'Сменить режим можно без повторного прохода.' : 'Время и скорость уточнятся после замера.'}
           </Typography>}
-          {automated && blocked && !running && !flow.sliderStatus?.motion_active && <Alert severity="info">Проверьте слайдер и подтвердите точки A и B на шаге 3.</Alert>}
+          {automated && blocked && !running && !flow.sliderStatus?.motion_active && <Alert severity="info">Проверьте слайдер и подтвердите начало и конец съёмки на шаге 3.</Alert>}
           {legacyPlan && applied && <Alert severity="info">
             Сохранён замер прежней версии. Для сравнения четырёх режимов и RGB-превью измерьте свет заново.
           </Alert>}
@@ -183,7 +183,7 @@ export function AutoSetupPanel({ flow }: { flow: ScanWorkflow }) {
             {!running ? (
               <Button variant={applied ? 'outlined' : 'contained'} onClick={() => start.mutate()}
                 disabled={!flow.cameraConnected || disabled || blocked || !valid}>
-                {applied ? 'Измерить заново' : automated ? 'Измерить свет · проход A ↔ B' : 'Измерить свет'}
+                {applied ? 'Измерить заново' : automated ? 'Измерить свет · полный проход' : 'Измерить свет'}
               </Button>
             ) : (
               <Button variant="contained" color="error" onClick={() => flow.cancelSetup.mutate()}

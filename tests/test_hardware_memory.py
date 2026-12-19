@@ -117,3 +117,42 @@ def test_slider_points_survive_a_new_session(tmp_path, fast_timing):  # noqa: F8
     asyncio.run(second_session())
     saved = json.loads(path.read_text())["slider"]["points"][DEVICE_ID.hex().upper()]
     assert (saved["point_a"], saved["point_b"]) == (-600000, None)
+
+
+def test_reconnect_finds_the_remembered_slider_by_motor_id(tmp_path, monkeypatch):
+    """The BLE address changed (another host process, reassigned UUID): match the motor ID."""
+    from types import SimpleNamespace
+
+    import services.slider.service as slider_module
+
+    memory = HardwareMemory(tmp_path / "hardware.json")
+    memory.remember_slider("UUID-OLD", "YC Onion", DEVICE_ID.hex().upper())
+    device = SimpleNamespace(address="UUID-NEW", name="YC Onion")
+    advertisement = SimpleNamespace(service_uuids=[slider_module.SERVICE_UUID], local_name="YC Onion", rssi=-50,
+                                    manufacturer_data={0x0D00: bytes.fromhex("100A02") + DEVICE_ID})
+
+    async def discover(timeout, return_adv):
+        return {"UUID-NEW": (device, advertisement)}
+
+    opened = []
+
+    class Client:
+        def __init__(self, target, disconnected_callback=None):
+            opened.append(target)
+            self.is_connected = False
+
+        async def connect(self, timeout):
+            raise RuntimeError("radio off")
+
+    monkeypatch.setattr(slider_module.BleakScanner, "discover", discover)
+    monkeypatch.setattr(slider_module, "BleakClient", Client)
+    service = YcOnionSliderService(memory=memory)
+    with pytest.raises(RuntimeError, match="radio off"):
+        asyncio.run(service.connect("UUID-OLD"))
+    assert opened == [device]
+    assert service._status_model().last_device_id == DEVICE_ID.hex().upper()
+
+    # An address that is neither found nor the remembered one is not matched by motor ID.
+    other = YcOnionSliderService(memory=memory)
+    with pytest.raises(RuntimeError, match="больше не найден"):
+        asyncio.run(other.connect("UUID-SOMETHING-ELSE"))

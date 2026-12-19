@@ -481,7 +481,7 @@ class AutoSetupRunner:
             if not automated:
                 raise AutoSetupError("Для замера с проходом нужен подключённый слайдер")
             if stage_start is None or stage_end is None:
-                raise AutoSetupError("Задайте точки A и B на слайдере")
+                raise AutoSetupError("Задайте начало и конец съёмки на слайдере")
 
         camera = request.camera_settings
         metering = MeteringWindow()
@@ -521,7 +521,7 @@ class AutoSetupRunner:
 
         if probe == "sweep":
             assert stage_start is not None and stage_end is not None
-            await on_progress(AutoSetupState.MOVING_TO_START, "Перемещение в точку A", measurements)
+            await on_progress(AutoSetupState.MOVING_TO_START, "Перемещение к началу", measurements)
             await self._stage.move_to(stage_start, self._travel_speed)
             position = stage_start
 
@@ -580,7 +580,7 @@ class AutoSetupRunner:
         # cancellation, a failed measurement or loss of the stage.
         if probe == "sweep" and position != stage_start:
             assert stage_start is not None
-            await on_progress(AutoSetupState.MOVING_TO_START, "Возврат в точку A", measurements)
+            await on_progress(AutoSetupState.MOVING_TO_START, "Возврат к началу", measurements)
             await self._stage.move_to(stage_start, self._travel_speed)
 
         await on_progress(AutoSetupState.PLANNING, "Расчёт параметров", measurements)

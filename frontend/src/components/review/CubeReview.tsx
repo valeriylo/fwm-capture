@@ -10,19 +10,25 @@ import { RgbComposer } from '../RgbComposer'
 import { CubeImage, type ProbePoint } from './CubeImage'
 import { ProbeList } from './ProbeList'
 import { ReviewSections } from './ReviewSections'
-import { SpectraChart, type SpectrumSeries } from './SpectraChart'
+import { PLOT_OFFSET, SpectraChart, type SpectrumSeries } from './SpectraChart'
 
 // Bright rings on the cube image and matching dark strokes on a white chart.
 const IMAGE_COLORS = ['#ff8a4c', '#4cc3ff', '#c58cff', '#ffd34c', '#4cdf9a', '#ff6fae']
 const LIGHT_CHART_COLORS = ['#d4561a', '#0a85c2', '#8a4fd6', '#a87a00', '#138a57', '#cf2f74']
 const PROBE_RADIUS = 1
+// Beside the image the plot frame takes the image's height, but no less.
+const MIN_PLOT_HEIGHT = 200
 const PASS_DIRECTION = ['↓', '←', '↑', '→']
 const SLIT_DIRECTION = ['→', '↓', '←', '↑']
 
-/** One workspace for the last scan step and the archive. Only the view rotates. */
-export function CubeReview({ review, actions }: { review: HsiReview; actions?: ReactNode }) {
+/**
+ * One workspace for the last scan step and the archive. Only the view rotates.
+ * `toolbarAction` ends the toolbar row, always in view; `actions` follow the spectra.
+ */
+export function CubeReview({ review, actions, toolbarAction }: { review: HsiReview; actions?: ReactNode; toolbarAction?: ReactNode }) {
   const theme = useTheme()
   const [rootRef, root] = useElementSize<HTMLDivElement>()
+  const [imageRef, image] = useElementSize<HTMLDivElement>()
   const info = review.hsi
   const [mode, setMode] = useSessionState<'colour' | 'band'>('review', 'mode', 'colour')
   const [bandIndex, setBandIndex] = useSessionState('review', `band:${info.hsi_id}`, Math.floor(info.bands / 2))
@@ -93,10 +99,13 @@ export function CubeReview({ review, actions }: { review: HsiReview; actions?: R
   const workspace = (src: string | null, loading: boolean) => (
     <Box sx={{ display: 'flex', alignItems: sideBySide ? 'flex-start' : 'center', flexDirection: sideBySide ? 'row' : 'column',
       gap: sideBySide ? 3 : 1.5, minWidth: 0 }}>
-      <Box sx={{ width: imageWidth, flex: 'none' }}>
-        <CubeImage src={src} alt={`${info.hsi_id}: ${mode === 'colour' ? 'цвет' : `канал ${shownBand + 1}`}`}
-          lines={info.height} samples={info.width} ptfeLines={review.ptfe_lines} whiteRoi={review.white_roi}
-          points={points} onPick={addPoint} dimmed={loading} rotation={rotation} />
+      {/* Side by side, the image starts and ends with the plot frame. */}
+      <Box sx={{ width: imageWidth, flex: 'none', pt: sideBySide ? `${PLOT_OFFSET}px` : 0 }}>
+        <Box ref={imageRef}>
+          <CubeImage src={src} alt={`${info.hsi_id}: ${mode === 'colour' ? 'цвет' : `канал ${shownBand + 1}`}`}
+            lines={info.height} samples={info.width} ptfeLines={review.ptfe_lines} whiteRoi={review.white_roi}
+            points={points} onPick={addPoint} dimmed={loading} rotation={rotation} />
+        </Box>
         <Stack direction="row" spacing={1.5} useFlexGap sx={{ mt: 0.75, justifyContent: 'center', flexWrap: 'wrap' }}>
           <Typography variant="caption" color="text.secondary">
             Проход {PASS_DIRECTION[rotation / 90]} · Щель {SLIT_DIRECTION[rotation / 90]}
@@ -110,6 +119,7 @@ export function CubeReview({ review, actions }: { review: HsiReview; actions?: R
       <Box sx={{ minWidth: 0, flex: sideBySide ? 1 : 'none', width: sideBySide ? undefined : '100%' }}>
         <SpectraChart wavelengths={info.wavelengths_nm} series={series} reflectance={reflectance}
           weakBelowNm={review.ptfe_window_nm?.[0]} height={root.width >= 1024 ? 330 : 270}
+          plotHeight={sideBySide ? Math.max(MIN_PLOT_HEIGHT, image.height) : undefined}
           hsiId={info.hsi_id} loading={points.some((_, index) => !current(index))} probeSize={2 * PROBE_RADIUS + 1}
           hint={points.length ? (full ? 'Все 6 точек заняты. Уберите одну, чтобы добавить новую.' : undefined)
             : 'Укажите точку на изображении, чтобы увидеть её спектр.'} />
@@ -128,7 +138,7 @@ export function CubeReview({ review, actions }: { review: HsiReview; actions?: R
   return (
     <Box ref={rootRef} sx={{ minWidth: 0 }}>
       {mode === 'colour' ? (
-        <RgbComposer key={cubeKey} info={info} renderImage={workspace} leading={modeSwitch} />
+        <RgbComposer key={cubeKey} info={info} renderImage={workspace} leading={modeSwitch} trailing={toolbarAction} />
       ) : (
         <Stack spacing={1.5}>
           <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
@@ -142,6 +152,7 @@ export function CubeReview({ review, actions }: { review: HsiReview; actions?: R
                 <Box component="span" sx={{ color: 'text.secondary' }}> · {shownBand + 1}/{info.bands}</Box>
               </Typography>
             </Stack>
+            {toolbarAction && <Box sx={{ ml: 'auto' }}>{toolbarAction}</Box>}
           </Stack>
           <Typography variant="caption" color="text.secondary">Яркость растянута между 1-м и 99-м процентилем канала.</Typography>
           {workspace(bandSrc, false)}

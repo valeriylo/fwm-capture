@@ -44,7 +44,7 @@ export function ScanScenePreview({ scan }: { scan: ScanStatus }) {
           {estimated ? '≈ ' : ''}{Math.round(percent)} %
         </Typography>
         <Typography variant="body2" sx={{ color: '#6bf4e3' }}>
-          {reverse ? 'B ← A' : 'A → B'}{estimated ? ' · по времени' : ''}
+          {reverse ? 'конец ← начало' : 'начало → конец'}{estimated ? ' · по времени' : ''}
         </Typography>
       </Box>
     </Box>

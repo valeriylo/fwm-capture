@@ -145,3 +145,34 @@ def test_h264_requires_ffmpeg_without_silent_codec_fallback(tmp_path, monkeypatc
     with pytest.raises(RuntimeError, match="FFmpeg"):
         writer.write_frame_array(np.zeros((32, 64), dtype=np.uint8))
     assert not list(tmp_path.iterdir())
+
+
+def test_ffmpeg_runs_without_a_console_window_on_windows(tmp_path, monkeypatch):
+    """The windowed Windows app has no console: each ffmpeg started without
+    CREATE_NO_WINDOW opens a terminal window (16-bit AVI scans: for the whole pass)."""
+    import io
+    import subprocess
+
+    from tis_camera import video_writer
+
+    monkeypatch.setattr(subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
+    monkeypatch.setattr(video_writer, "_resolve_ffmpeg", lambda: "ffmpeg")
+    flags = []
+
+    class Process:
+        stdin = io.BytesIO()
+
+    def popen(command, **kwargs):
+        flags.append(kwargs.get("creationflags"))
+        return Process()
+
+    def run(command, **kwargs):
+        flags.append(kwargs.get("creationflags"))
+        return subprocess.CompletedProcess(command, 1, b"", b"")
+
+    monkeypatch.setattr(video_writer.subprocess, "Popen", popen)
+    monkeypatch.setattr(video_writer.subprocess, "run", run)
+
+    Mono16VideoWriter(tmp_path / "scan.avi", 4, 2, 10).write_frame_array(np.zeros((2, 4), np.uint16))
+    video_writer.RawStreamVideoWriter(tmp_path / "raw.avi", 4, 2, 10)._convert_with_ffmpeg("ffmpeg")
+    assert flags == [0x08000000, 0x08000000]

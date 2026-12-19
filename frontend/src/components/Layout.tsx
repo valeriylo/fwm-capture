@@ -9,11 +9,11 @@ import Brightness3Icon from '@mui/icons-material/Brightness3'
 import LinkIcon from '@mui/icons-material/Link'
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined'
 import ThreeSixtyIcon from '@mui/icons-material/ThreeSixty'
-import { useEffect, useMemo, useState } from 'react'
-import type { ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode, Ref } from 'react'
 import {
   Box, Button, Container, Dialog, DialogActions, DialogContent, DialogTitle, Drawer, FormControl,
-  FormControlLabel, FormLabel, IconButton, Alert, LinearProgress, Radio, RadioGroup, Stack, TextField,
+  FormControlLabel, FormLabel, IconButton, Alert, LinearProgress, Link as MuiLink, Radio, RadioGroup, Stack, TextField,
   Typography, useMediaQuery,
 } from '@mui/material'
 import { useTheme } from '@mui/material/styles'
@@ -85,13 +85,30 @@ export function Layout() {
   const [collapsed, setCollapsed] = useState(() => {
     try { return localStorage.getItem('sidebarCollapsed') === '1' } catch { return false }
   })
-  const menuLabel = desktop && !collapsed ? 'Свернуть меню' : 'Развернуть меню'
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const menuOpen = desktop ? !collapsed : drawerOpen
+  const menuLabel = menuOpen ? 'Свернуть меню' : 'Развернуть меню'
+  // The menu button is in the sidebar while it is open and in the top bar
+  // while it is closed, at the same spot. Keyboard focus follows it across.
+  const sidebarMenuButton = useRef<HTMLButtonElement>(null)
+  const headerMenuButton = useRef<HTMLButtonElement>(null)
+  const moveMenuFocus = useRef(false)
+  useEffect(() => {
+    if (!moveMenuFocus.current) return
+    moveMenuFocus.current = false
+    ;(collapsed ? headerMenuButton : sidebarMenuButton).current?.focus()
+  }, [collapsed])
   const toggleMenu = () => {
-    if (!desktop) return setDrawerOpen(true)
+    if (!desktop) return setDrawerOpen(!drawerOpen)
+    moveMenuFocus.current = true
     setCollapsed(!collapsed)
     try { localStorage.setItem('sidebarCollapsed', collapsed ? '0' : '1') } catch { /* session only */ }
   }
-  const [drawerOpen, setDrawerOpen] = useState(false)
+  const menuButton = (ref: Ref<HTMLButtonElement>) => (
+    <IconButton ref={ref} aria-label={menuLabel} title={menuLabel} aria-expanded={menuOpen} onClick={toggleMenu} sx={{ flex: 'none' }}>
+      {menuOpen ? <MenuOpenIcon /> : <MenuIcon />}
+    </IconButton>
+  )
   const [sidebarSlot, setSidebarSlot] = useState<HTMLElement | null>(null)
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null)
   const slots = useMemo(() => ({ sidebar: sidebarSlot, header: headerSlot }), [sidebarSlot, headerSlot])
@@ -140,11 +157,13 @@ export function Layout() {
     <Box
       component="nav"
       aria-label="Разделы программы"
-      sx={{ width: SIDEBAR_WIDTH, height: '100%', display: 'flex', flexDirection: 'column', gap: 2, p: 1.25,
+      sx={{ width: SIDEBAR_WIDTH, height: '100%', display: 'flex', flexDirection: 'column', gap: 2, px: 1.25, pb: 1.25,
         bgcolor: sidebarBg, borderRight: 1, borderColor: 'divider', overflowY: 'auto',
-        pt: 'max(10px, env(safe-area-inset-top))' }}
+        pt: desktop ? 0 : 'env(safe-area-inset-top)' }}
     >
-      <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', px: 1, minHeight: 32 }}>
+      {/* The top bar's inner height (48 px less its border); the button 4 px from the edge as there. */}
+      <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', mx: '-6px', minHeight: 47, flex: 'none' }}>
+        {menuButton(sidebarMenuButton)}
         <Box aria-hidden sx={{ width: 18, height: 18, borderRadius: 1, flex: 'none',
           background: 'linear-gradient(90deg, #6d4cff, #2f8cff, #2fc67a, #f2d23a, #f07a2a, #d9363e)' }} />
         <Typography sx={{ fontWeight: 600, fontSize: 14 }}>Monitor Capture</Typography>
@@ -189,12 +208,12 @@ export function Layout() {
         <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
           <Box component="header" sx={{ display: 'flex', alignItems: 'center', gap: 1.5, px: 2, minHeight: 48,
             borderBottom: 1, borderColor: 'divider', bgcolor: sidebarBg, pt: desktop ? 0 : 'env(safe-area-inset-top)' }}>
-            <IconButton edge="start" aria-label={menuLabel} title={menuLabel}
-              aria-expanded={desktop ? !collapsed : drawerOpen} onClick={toggleMenu}>
-              {desktop && !collapsed ? <MenuOpenIcon /> : <MenuIcon />}
-            </IconButton>
+            {(!desktop || collapsed) && <Box sx={{ ml: '-12px', display: 'flex' }}>{menuButton(headerMenuButton)}</Box>}
+            {/* Breadcrumbs: the section links back to its start from a page inside it. */}
             <Typography component="h1" sx={{ fontSize: 14, fontWeight: 600, display: { xs: fullBleed ? 'none' : 'block', sm: 'block' }, color: fullBleed ? 'text.secondary' : 'text.primary', flex: 'none' }}>
-              {current?.label ?? 'Monitor Capture'}
+              {current && location.pathname !== current.path
+                ? <MuiLink component={Link} to={current.path} color="inherit" underline="hover">{current.label}</MuiLink>
+                : current?.label ?? 'Monitor Capture'}
             </Typography>
             {/* Pages add their title, state and main action here (ShellSlot "header"). */}
             <Box ref={setHeaderSlot} sx={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 1.5 }} />

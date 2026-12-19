@@ -66,7 +66,7 @@ export function AcquisitionInspector({ flow }: { flow: ScanWorkflow }) {
           <Row name="Биннинг" value={`${binning.horizontal} × ${binning.vertical}`} />
           <Row name="Разрядность" value={settings.pixelFormat === 'mono16' ? '16 бит' : '8 бит, MJPEG'} />
           {pixelMm != null && <Row name="Шаг поперёк" value={`${numberRu(pixelMm, 3)} мм`} />}
-          {flow.automated && flow.rangeMm != null && <Row name="Проход A → B" value={`≈ ${distanceLabel(flow.rangeMm)}`} />}
+          {flow.automated && flow.rangeMm != null && <Row name="Длина прохода" value={`≈ ${distanceLabel(flow.rangeMm)}`} />}
           {!!count && !!flow.rangeMm && <Row name="Шаг вдоль хода" value={`${numberRu(flow.rangeMm / count, 3)} мм`} />}
           {!!count && <Row name="Строк в проходе" value={numberRu(count, 0)} />}
           {!!duration && <Row name="Время прохода" value={`≈ ${timeLabel(duration)}`} />}

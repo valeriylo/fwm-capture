@@ -1,3 +1,4 @@
+import FolderZipOutlinedIcon from '@mui/icons-material/FolderZipOutlined'
 import { Alert, Button, LinearProgress, Stack } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
 import { Link as RouterLink } from 'react-router-dom'
@@ -33,7 +34,7 @@ export function ViewStep({ flow }: { flow: ScanWorkflow }) {
   const id = encodeURIComponent(result.hsi_id)
   const actions = (
     <>
-      <Button variant="contained" component={RouterLink} to={`/viewer/export?hsi=${id}`}>Выгрузка</Button>
+      <Button variant="contained" startIcon={<FolderZipOutlinedIcon />} component={RouterLink} to={`/viewer/export?hsi=${id}`}>Выгрузка</Button>
       <Button variant="outlined" component={RouterLink} to={`/viewer?hsi=${id}`}>Открыть в архиве съёмок</Button>
     </>
   )

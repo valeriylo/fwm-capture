@@ -81,7 +81,7 @@ def test_one_good_sweep_returns_to_a_and_has_all_four_plans():
         )
         assert len(capture.exposures) == 1
         assert [x for x, _ in stage.moves] == [10000, 0, 10000]
-        assert "Возврат в точку A" in progress_messages
+        assert "Возврат к началу" in progress_messages
         assert set(outcome.alternatives) == {"base", "detail", "balanced", "fast"}
 
     asyncio.run(run())

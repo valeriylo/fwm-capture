@@ -1,4 +1,4 @@
-import { Alert, Button, MenuItem, Select, Slider, Stack, TextField, Typography } from '@mui/material'
+import { Alert, Box, Button, MenuItem, Select, Slider, Stack, TextField, Typography } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api } from '../api/client'
@@ -27,11 +27,13 @@ const CHANNELS = [
  * probe points over it. The controls are one toolbar row: preset, brightness
  * and, for wavelength presets, the window.
  */
-export function RgbComposer({ info, renderImage, leading }: {
+export function RgbComposer({ info, renderImage, leading, trailing }: {
   info: HsiInfo
   renderImage: (imageUrl: string | null, loading: boolean) => ReactNode
   /** Put first in the toolbar row (the colour / band switch). */
   leading?: ReactNode
+  /** Put at the right end of the toolbar row (the page's main action). */
+  trailing?: ReactNode
 }) {
   const [choice, setChoice] = useSessionState<Choice>('viewer', 'rgbChoice', 'natural')
   const [custom, setCustom] = useSessionState<[number, number, number]>('viewer', 'rgbCustomNm', [640, 550, 460])
@@ -133,6 +135,7 @@ export function RgbComposer({ info, renderImage, leading }: {
           <TextField size="small" type="number" label="Окно, нм" value={windowNm} sx={{ width: 96 }}
             onChange={(event) => setWindowNm(Math.max(0, Math.min(100, Number(event.target.value))))} />
         )}
+        {trailing && <Box sx={{ ml: 'auto' }}>{trailing}</Box>}
       </Stack>
 
       {choice === 'custom' && (

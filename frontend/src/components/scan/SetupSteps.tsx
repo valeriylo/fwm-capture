@@ -35,15 +35,15 @@ function ConfirmButton({ done, onConfirm, label }: { done: boolean; onConfirm: (
 /** Top view. The travelling slit and the reference are parallel. */
 function SceneDiagram() {
   return (
-    <Box component="svg" role="img" aria-label="Вид сверху. Слайдер едет от A к B. Белая полоса перекрывает всю ширину поля перед образцами."
+    <Box component="svg" role="img" aria-label="Вид сверху. Слайдер едет от начала к концу съёмки. Белая полоса перекрывает всю ширину поля перед образцами."
       viewBox="0 0 560 244" sx={{ width: '100%', maxWidth: 680, display: 'block', mx: 'auto', fontSize: 14 }}>
       <rect x="40" y="48" width="480" height="156" rx="10" fill="#192230" />
       <g fill="currentColor" fontWeight="600">
-        <text x="40" y="29">A</text>
-        <text x="508" y="29">B</text>
+        <text x="40" y="33">Начало</text>
+        <text x="520" y="33" textAnchor="end">Конец</text>
         <text x="280" y="19" textAnchor="middle">Ход каретки</text>
       </g>
-      <path stroke="currentColor" strokeWidth="1.5" d="M62 28H496m-7 -5 7 5-7 5" fill="none" />
+      <path stroke="currentColor" strokeWidth="1.5" d="M104 28H462m-7 -5 7 5-7 5" fill="none" />
       <rect x="78" y="41" width="80" height="170" fill="white" stroke="#9da6b4" rx="3"/>
       <rect x="85" y="49" width="66" height="154" stroke="#00965e" strokeWidth="2" strokeDasharray="5 3" fill="#3fcf8e" fillOpacity=".16" />
       <path d="M40 57H520M40 195H520" stroke="#a7afbf" fill="none" strokeDasharray="5 5" />
@@ -76,7 +76,7 @@ export function SceneStep({ flow }: { flow: ScanWorkflow }) {
         <SceneDiagram />
         <Box component="ul" sx={{ mt: 2, mb: 0, pl: 2.5, '& li': { mb: 1, typography: 'body2' } }}>
           <li>
-            <b>Белый эталон</b> положите у A или B поперёк движения на всю ширину поля
+            <b>Белый эталон</b> положите у начала или конца съёмки поперёк движения на всю ширину поля
             {field ? ` (около ${(field / 10).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} см)` : ''}.
             Подойдёт чистая матовая пластина из фторопласта или Spectralon.
           </li>
@@ -96,10 +96,20 @@ export function SceneStep({ flow }: { flow: ScanWorkflow }) {
   )
 }
 
-/** Step 3: jog the slider, set A and B (components/rig/SliderPointsPanel). */
+/** Step 3: jog the slider, set the start and end of the scan (components/rig/SliderPointsPanel). */
 export function RangeStep({ hw }: { hw: RigHardware }) {
   return <SliderPointsPanel hw={hw} />
 }
+
+/**
+ * Preview exposure in thirds of a stop around a default in the middle of the
+ * slider: −3…+3 EV is 12.5…800 ms. 100 ms because 15 ms (the scan default
+ * before auto-setup) left the preview dark under the rig's lamp.
+ */
+const PREVIEW_EXPOSURE_MS = 100
+const PREVIEW_EXPOSURE_THIRDS = 9
+const previewExposureMs = (thirds: number) => PREVIEW_EXPOSURE_MS * 2 ** (thirds / 3)
+const exposureLabel = (ms: number) => `${ms < 20 ? ms.toFixed(1).replace('.', ',') : Math.round(ms)} мс`
 
 /**
  * Step 4: focus and aperture on the live preview.
@@ -112,11 +122,12 @@ export function RangeStep({ hw }: { hw: RigHardware }) {
  */
 export function FocusStep({ flow }: { flow: ScanWorkflow }) {
   const { settings } = flow
-  const [exposureMs, setExposureMs] = useState(() => Math.round(settings.exposureUs / 1000))
+  const [exposureThirds, setExposureThirds] = useState(0)
+  const exposureMs = previewExposureMs(exposureThirds)
   const { imgRef, statistics, error } = usePreviewStream(flow.cameraFree, {
     mode: settings.mode,
     pixelFormat: 'mono8',
-    exposureUs: exposureMs * 1000,
+    exposureUs: Math.round(exposureMs * 1000),
     gainDb: settings.gainDb,
     binning: flow.cameraSettings.binning,
     roi: settings.roi,
@@ -156,10 +167,16 @@ export function FocusStep({ flow }: { flow: ScanWorkflow }) {
               <Typography component="span" variant="body2" color="text.secondary" sx={{ ml: 1 }}>пик кадра</Typography>
             </Typography>
             <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
-              <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>Экспозиция превью</Typography>
-              <Slider size="small" min={1} max={500} value={exposureMs} onChange={(_event, value) => setExposureMs(value as number)}
-                valueLabelDisplay="auto" valueLabelFormat={(value) => `${value} мс`} aria-label="Экспозиция превью" />
-              <Typography sx={{ fontFamily: MONO_FONT, minWidth: 64, textAlign: 'right' }}>{exposureMs} мс</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap' }} id="preview-exposure">Экспозиция превью</Typography>
+              <Slider size="small" min={-PREVIEW_EXPOSURE_THIRDS} max={PREVIEW_EXPOSURE_THIRDS} step={1} marks={[{ value: 0 }]} track={false}
+                value={exposureThirds} onChange={(_event, value) => setExposureThirds(value as number)}
+                valueLabelDisplay="auto" valueLabelFormat={(value) => exposureLabel(previewExposureMs(value))}
+                getAriaValueText={(value) => exposureLabel(previewExposureMs(value))} aria-labelledby="preview-exposure" />
+              <Button size="small" onClick={() => setExposureThirds(0)} disabled={exposureThirds === 0}
+                aria-label={`Сбросить экспозицию превью на ${exposureLabel(PREVIEW_EXPOSURE_MS)}`}
+                sx={{ minWidth: 72, flex: 'none', fontFamily: MONO_FONT, justifyContent: 'flex-end' }}>
+                {exposureLabel(exposureMs)}
+              </Button>
             </Stack>
             {clipped > 0 && <Alert severity="warning">Пересвет: {clipped} пикс. Прикройте диафрагму или уменьшите экспозицию превью.</Alert>}
             <Typography variant="caption" color="text.secondary">

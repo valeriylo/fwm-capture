@@ -198,7 +198,7 @@ def test_cancelled_move_sends_acknowledged_stop(fast_timing):
 def test_run_between_requires_start_position(fast_timing):
     async def scenario():
         service, _simulator = _connected_service()
-        with pytest.raises(RuntimeError, match="точке A"):
+        with pytest.raises(RuntimeError, match="находиться в начале"):
             await service.run_between(2000, 2500, 500)
 
     asyncio.run(scenario())

@@ -1,4 +1,4 @@
-import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, LinearProgress, Tooltip, Typography } from '@mui/material'
+import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, LinearProgress, ListItemIcon, MenuItem, Tooltip, Typography } from '@mui/material'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { AcquisitionInspector } from '../components/scan/AcquisitionInspector'
@@ -6,7 +6,8 @@ import { AutoSetupStep, DarkStep, ScanRunStep } from '../components/scan/Capture
 import { BuildStep, ViewStep } from '../components/scan/ResultSteps'
 import { FocusStep, HardwareStep, RangeStep, SceneStep } from '../components/scan/SetupSteps'
 import { StepFrame } from '../components/scan/StepFrame'
-import { StepList } from '../components/scan/StepList'
+import { StepIcon, StepList } from '../components/scan/StepList'
+import { CrumbMenu } from '../components/shell/CrumbMenu'
 import { ShellSlot } from '../components/shell/ShellSlots'
 import { useRigHardware } from '../hooks/useRigHardware'
 import { useScanWorkflow } from '../hooks/useScanWorkflow'
@@ -24,7 +25,7 @@ const PURPOSE: Record<StepId, string> = {
   focus: 'Резкость и диафрагма по живому превью.',
   autosetup: 'По замеру света программа согласует экспозицию, усиление, частоту кадров и скорость каретки.',
   dark: 'Сигнал сенсора без света. Один на сессию, вычитается из каждого скана с теми же настройками.',
-  scan: 'Сначала камера начнёт запись, затем слайдер автоматически пройдёт от A до B.',
+  scan: 'Сначала камера начнёт запись, затем слайдер автоматически пройдёт от начала до конца.',
   build: 'Выделите белый эталон для оценки коэффициента спектральной яркости (КСЯ).',
   view: 'Цвет, спектры в точках и проверка каждого этапа.',
 }
@@ -56,7 +57,8 @@ export function ScanPage() {
   /** Open a step and move keyboard focus to its heading. */
   const goTo = (id: StepId) => {
     setChosen(id)
-    requestAnimationFrame(() => document.querySelector<HTMLElement>('main h2')?.focus())
+    // The auto-setup step stays mounted while hidden: skip its heading.
+    requestAnimationFrame(() => [...document.querySelectorAll<HTMLElement>('main h2')].find((heading) => heading.offsetParent)?.focus())
   }
 
   // A scan that starts opens its step.
@@ -100,9 +102,20 @@ export function ScanPage() {
       </ShellSlot>
       <ShellSlot slot="header">
         <Typography color="text.secondary">/</Typography>
-        <Typography noWrap sx={{ fontSize: 14, fontWeight: 600, minWidth: 0, flexShrink: 1 }}>
+        <Typography noWrap sx={{ fontSize: 14, fontWeight: 600, minWidth: 0, flexShrink: 1, color: 'text.secondary' }}>
           {flow.session ? sessionTitle(flow.session.created_at) : 'Нет сессии'}
         </Typography>
+        <Typography color="text.secondary">/</Typography>
+        <CrumbMenu label={`${index + 1}. ${stepInfo.title}`} name={`Шаг ${index + 1}. ${stepInfo.title}: открыть другой шаг`}>
+          {(close) => flow.steps.map((item, number) => (
+            <MenuItem key={item.id} selected={item.id === current} sx={{ fontSize: 14 }}
+              onClick={() => { close(); goTo(item.id) }}>
+              <ListItemIcon sx={{ minWidth: 28 }}><StepIcon state={item.state} /></ListItemIcon>
+              <Box component="span" sx={{ flex: 1 }}>{number + 1}. {item.title}</Box>
+              {item.detail && <Box component="span" sx={{ ml: 2, fontSize: 12, color: 'text.secondary' }}>{item.detail}</Box>}
+            </MenuItem>
+          ))}
+        </CrumbMenu>
         {!flow.cameraConnected && flow.session && (
           <Tooltip title="Камера не подключена: открыта последняя сессия, её сканы можно собрать и посмотреть">
             <Chip size="small" variant="outlined" label="без камеры" />

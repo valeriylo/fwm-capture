@@ -12,10 +12,10 @@ import { ScanScenePreview } from './ScanScenePreview'
 const SCAN_STATE_LABELS: Record<ScanState, string> = {
   pending: 'Подготовка',
   stage_unavailable: 'Нужно решение по слайдеру',
-  moving_to_start: 'Перемещение в A',
+  moving_to_start: 'Перемещение к началу',
   arming_camera: 'Подготовка камеры',
   pre_roll: 'Предзапись',
-  acquiring: 'Скан A → B',
+  acquiring: 'Скан: от начала к концу',
   post_roll: 'Завершение прохода',
   processing: 'Обработка записи',
   completed: 'Готово',
@@ -132,7 +132,7 @@ export function DarkStep({ flow, onOpen }: { flow: ScanWorkflow; onOpen: (id: St
   )
 }
 
-/** Step 7: the A → B pass, with progress and the remaining time. */
+/** Step 7: the start → end pass, with progress and the remaining time. */
 export function ScanRunStep({ flow, hw, onOpen }: { flow: ScanWorkflow; hw: RigHardware; onOpen: (id: StepId) => void }) {
   const { scan, scanOpen, cameraBusy } = flow
   const recording = scan?.recording
@@ -153,7 +153,7 @@ export function ScanRunStep({ flow, hw, onOpen }: { flow: ScanWorkflow; hw: RigH
   return (
     <Stack spacing={2}>
       {!flow.cameraConnected && <Alert severity="info">Подключите камеру (шаг «Оборудование»).</Alert>}
-      {!scanOpen && flow.automated && !flow.pointsReady && <Alert severity="warning">Проверьте управление слайдером и точки A и B.</Alert>}
+      {!scanOpen && flow.automated && !flow.pointsReady && <Alert severity="warning">Проверьте управление слайдером, начало и конец съёмки.</Alert>}
       {!scanOpen && (flow.staleRange || flow.setupDirty) && <Alert severity="warning"
         action={<Button color="inherit" size="small" onClick={() => onOpen('autosetup')}>Автонастройка</Button>}>
         {flow.staleRange ? 'После замера изменились слайдер или точки. Восстановите их или повторите замер.' : 'Примените изменения автонастройки перед сканом.'}
@@ -190,7 +190,7 @@ export function ScanRunStep({ flow, hw, onOpen }: { flow: ScanWorkflow; hw: RigH
       <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }}>
         {!scanOpen && (
           <Button variant={rawOnly ? 'outlined' : 'contained'} size="large" onClick={() => flow.startScan.mutate()} disabled={!canStart}>
-            {rawOnly ? 'Скан без КСЯ' : flow.automated ? 'Начать скан A → B' : 'Начать запись'}
+            {rawOnly ? 'Скан без КСЯ' : flow.automated ? 'Начать скан' : 'Начать запись'}
           </Button>
         )}
         {canStop && (
@@ -207,12 +207,12 @@ export function ScanRunStep({ flow, hw, onOpen }: { flow: ScanWorkflow; hw: RigH
           {waitingForB && <Alert severity="info">
             {progress.from_position == null
               ? 'Сервер передаёт только число кадров. Положение каретки неизвестно.'
-              : 'Ожидаем подтверждения остановки каретки в точке B.'}
+              : 'Ожидаем подтверждения остановки каретки в конце прохода.'}
           </Alert>}
           <StatGrid items={[
             { label: 'Кадров записано', value: String(frames) },
             { label: 'Прошло', value: formatTime(elapsed) },
-            { label: 'Осталось', value: progress?.remaining_s != null ? formatTime(progress.remaining_s) : waitingForB ? 'До точки B' : '—' },
+            { label: 'Осталось', value: progress?.remaining_s != null ? formatTime(progress.remaining_s) : waitingForB ? 'До конца прохода' : '—' },
             { label: 'Кадров в секунду', value: fps > 0 ? fps.toFixed(1) : '—' },
           ]} />
         </Stack>

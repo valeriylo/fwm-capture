@@ -1,19 +1,33 @@
 import BluetoothIcon from '@mui/icons-material/Bluetooth'
 import SearchIcon from '@mui/icons-material/Search'
-import { Alert, Box, Button, Card, CardContent, CircularProgress, Stack, Typography } from '@mui/material'
+import { Alert, Box, Button, Card, CardContent, Chip, CircularProgress, Stack, Typography } from '@mui/material'
+import { useEffect } from 'react'
 import { api } from '../../api/client'
 import type { RigHardware } from '../../hooks/useRigHardware'
 
 /**
  * Slider connection: search, connect, device facts, disconnect (moved from
- * pages/ConnectionPage.tsx). Jogging and A/B are in SliderPointsPanel.
+ * pages/ConnectionPage.tsx). Jogging and the start/end points are in SliderPointsPanel.
+ *
+ * The last slider is reconnected by its motor ID (the server matches it in a
+ * fresh search), so a changed Bluetooth address does not lose it. With no
+ * slider remembered yet, the search starts by itself, once per app start.
  */
+let searchedOnOpen = false
+
 export function SliderConnectPanel({ hw }: { hw: RigHardware }) {
   const { sliderStatus, sliderError, setSliderError, devices, scanSliders, connectSlider, disconnectSlider } = hw
   const sliderConnected = sliderStatus?.connected ?? false
+  const { mutate: search } = scanSliders
+  const searchOnOpen = !!sliderStatus && !sliderConnected && !sliderStatus.last_identifier && devices == null
+  useEffect(() => {
+    if (!searchOnOpen || searchedOnOpen) return
+    searchedOnOpen = true
+    search()
+  }, [searchOnOpen, search])
   return (
     <Box>
-          {sliderError && (
+      {sliderError && (
         <Alert severity="error" sx={{ mb: 2 }}>{sliderError}</Alert>
       )}
 
@@ -71,7 +85,12 @@ export function SliderConnectPanel({ hw }: { hw: RigHardware }) {
                 >
                   <BluetoothIcon color="primary" />
                   <Box sx={{ flexGrow: 1 }}>
-                    <Typography sx={{ fontWeight: 600 }}>{device.name}</Typography>
+                    <Typography sx={{ fontWeight: 600 }}>
+                      {device.name}
+                      {device.device_id === sliderStatus?.last_device_id && (
+                        <Chip size="small" variant="outlined" label="последний" sx={{ ml: 1, verticalAlign: 'text-bottom' }} />
+                      )}
+                    </Typography>
                     <Typography variant="body2" color="text.secondary">
                       {device.local_name ?? 'Без рекламного имени'} · ID {device.device_id}
                       {device.rssi != null ? ` · ${device.rssi} dBm` : ''}
